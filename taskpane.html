@@ -1,0 +1,1517 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1F5FBF">
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  --accent:#1F5FBF; --accent-d:#174A94; --accent-l:#E8EEF9;
+  --ink:#16202A; --muted:#4B5563; --muted2:#6B7280;
+  --bg:#F4F5F7; --card:#FFFFFF; --line:#E3E6EA; --line2:#EEF0F3;
+  --ok:#127A3E; --ok-l:#E6F4EC; --warn:#B54708; --warn-l:#FEF0E6; --bad:#B42318; --bad-l:#FDECEC;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow-x:hidden;background:var(--bg);font-family:Inter,system-ui,-apple-system,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;color:inherit}
+a{color:inherit;text-decoration:none}
+.hidden{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- Estructura móvil ---------- */
+#app{max-width:560px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;background:var(--bg);position:relative}
+.scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+.hero{background:var(--accent);color:#fff;padding:calc(env(safe-area-inset-top) + 18px) 20px 16px;display:flex;flex-direction:column;gap:4px}
+.hero .top{display:flex;justify-content:space-between;align-items:center}
+.hero .proj{font-size:12px;font-weight:500;opacity:.9}
+.hero h1{margin:0;font-size:26px;font-weight:700}
+.iconbtn{background:rgba(255,255,255,.16);border:0;border-radius:8px;width:44px;height:44px;color:#fff;display:flex;align-items:center;justify-content:center}
+.weekbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+.weekbar button{background:rgba(255,255,255,.16);border:0;border-radius:8px;width:44px;height:36px;color:#fff;font-size:18px}
+.weekbar button:disabled{opacity:.35}
+.weekbar span{flex:1;text-align:center;font-size:13px;font-weight:600}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:rgba(0,0,0,.18);border-radius:10px;padding:3px;margin-top:8px}
+.seg button{border:0;border-radius:8px;min-height:36px;background:transparent;color:#fff;font-size:13px;font-weight:600}
+.seg button.on{background:#fff;color:var(--accent)}
+
+.days{display:flex;gap:6px;padding:12px 16px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+.day{flex:1;min-width:48px;min-height:52px;border-radius:10px;border:1px solid #D5DAE0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.day .dw{font-size:11px;font-weight:600}.day .dn{font-size:15px;font-weight:700}
+.day.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.day .dot{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.day.on .dot{background:#fff}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:14px 16px 4px}
+.kpi{background:#fff;border-radius:10px;padding:10px 6px;text-align:center}
+.kpi b{display:block;font-size:20px;font-weight:700}.kpi span{font-size:11px;color:var(--muted)}
+.meal{margin:8px 16px 0;background:#fff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.meal b{font-size:16px}
+
+.sechead{display:flex;justify-content:space-between;align-items:center;padding:14px 20px 6px}
+.sechead h2{margin:0;font-size:15px;font-weight:700}.sechead span{font-size:12px;color:var(--muted)}
+.list{padding:0 16px 16px;display:flex;flex-direction:column;gap:8px}
+.areacard{background:#fff;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;border:0;text-align:left;width:100%}
+.areacard .body{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.areacard .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.areacard .nm{font-size:15px;font-weight:600}
+.areacard .cv{font-size:14px;font-weight:700}
+.bar{height:6px;background:#E8EBEF;border-radius:3px;overflow:hidden}
+.bar>div{height:6px}
+.note{font-size:12px;color:var(--muted)}
+
+.tabbar{position:sticky;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 10px);z-index:5}
+.tabbar button{border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;color:var(--muted);font-size:11px}
+.tabbar button.on{color:var(--accent);font-weight:600}
+
+/* Pantallas secundarias */
+.bar2{background:#fff;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;position:sticky;top:0;z-index:4}
+.bar2 .r{display:flex;align-items:center;gap:8px}
+.back{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:var(--bg);border:0;flex:none}
+.bar2 h1{margin:0;font-size:20px;font-weight:700}
+.sub{font-size:12px;color:var(--muted)}
+.pill{font-size:15px;font-weight:700;border-radius:8px;padding:6px 10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;border-radius:999px;padding:4px 10px;font-weight:600}
+.c-ok{background:var(--ok-l);color:var(--ok)}.c-bad{background:var(--bad-l);color:var(--bad)}.c-gray{background:#EEF0F3;color:#374151}.c-warn{background:var(--warn-l);color:var(--warn)}
+
+.person{background:#fff;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;border:1px solid var(--line)}
+.person.no{border-color:#F3B4B0}
+.person .top{display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:0;text-align:left;width:100%}
+.av{width:40px;height:40px;border-radius:50%;background:var(--accent-l);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex:none}
+.av.big{width:56px;height:56px;font-size:20px}
+.pname{font-size:15px;font-weight:600}
+.tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:3px}
+.tag{font-size:11px;font-weight:700;border:1px solid #C9CFD6;border-radius:4px;padding:1px 5px}
+.tag.r{border-color:var(--accent);color:var(--accent)}
+.st{font-size:12px;font-weight:600;margin-left:auto;white-space:nowrap}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.btn{min-height:44px;border-radius:8px;border:1px solid #C9CFD6;background:#fff;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;min-height:48px;font-size:15px}
+.btn.okb{border-color:var(--ok);color:var(--ok)}.btn.okb.on{background:var(--ok);color:#fff}
+.btn.badb{border-color:var(--bad);color:var(--bad)}.btn.badb.on{background:var(--bad);color:#fff}
+.btn.link{border:0;background:transparent;color:var(--muted);text-decoration:underline}
+.btn.warnb{background:var(--warn);border-color:var(--warn);color:#fff}
+.btn:disabled{opacity:.45}
+.vac{border:2px dashed #E3A372;border-radius:12px;padding:14px;display:flex;align-items:center;justify-content:space-between;background:#FFFAF5;gap:10px}
+.vac b{font-size:15px;color:var(--warn)}
+.fab{position:fixed;right:max(20px, calc(50% - 260px));bottom:calc(env(safe-area-inset-bottom) + 28px);height:56px;border-radius:28px;border:0;background:var(--accent);color:#fff;padding:0 20px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;box-shadow:0 6px 16px rgba(16,24,40,.25);z-index:6}
+
+.panel{background:#fff;border-radius:12px;padding:4px 14px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:13px}
+.kv:last-child{border-bottom:0}.kv span:first-child{color:var(--muted)}.kv span:last-child{font-weight:600;text-align:right}
+.stack{display:flex;flex-direction:column;gap:8px}
+.pad{padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+.alert{background:var(--warn-l);color:#7A2E0E;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.4}
+
+.tabs2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#EEF0F3;border-radius:10px;padding:3px}
+.tabs2 button{border:0;border-radius:8px;min-height:40px;background:transparent;color:#374151;font-size:13px;font-weight:600}
+.tabs2 button.on{background:#fff;color:var(--accent)}
+.search{display:flex;align-items:center;gap:8px;border:1px solid #C9CFD6;border-radius:8px;padding:0 12px;height:44px;color:var(--muted);background:#fff}
+.search input{border:0;outline:0;font-family:inherit;font-size:16px;flex:1;min-width:0;background:transparent;color:var(--ink)}
+.cand{background:#fff;border-radius:12px;padding:12px;display:flex;align-items:center;gap:10px;border:1px solid var(--line)}
+.cand .b{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.cand .m{font-size:12px;color:var(--muted)}
+.cand .a{font-size:12px;font-weight:600}
+
+/* Hoja inferior y diálogos */
+.shade{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;flex-direction:column;justify-content:flex-end;z-index:20}
+.sheet{background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;gap:14px;max-height:88vh;overflow:auto;width:100%;max-width:560px;margin:0 auto}
+.grab{width:40px;height:4px;border-radius:2px;background:#C9CFD6;align-self:center}
+.sheet h2{margin:0;font-size:18px;font-weight:700}
+.lab{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.opt{min-height:44px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:14px;display:flex;justify-content:space-between;align-items:center;padding:0 12px;width:100%}
+.opt.on{background:var(--accent-l);border-color:var(--accent)}
+.optday{flex:1;min-height:44px;border-radius:8px;border:1px solid #C9CFD6;background:#fff;font-size:12px;font-weight:600;min-width:44px}
+.optday.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 56px);background:#16202A;color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;z-index:30;max-width:90vw;box-shadow:0 6px 16px rgba(16,24,40,.25)}
+.toast.err{background:var(--bad)}
+.saving{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:50%;transform:translateX(-50%);background:#16202A;color:#fff;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;z-index:30}
+.loading{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;padding:80px 20px;flex-direction:column;gap:12px}
+.spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+
+/* v2 */
+.pname,.areacard .nm,.hero h1,.bar2 h1{overflow-wrap:anywhere}
+.kpi span{display:block;line-height:1.2}
+.cmt{font-size:12px;color:var(--warn);font-weight:600;line-height:1.35;margin-top:3px}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+.tools .btn{min-height:38px;font-size:13px;padding:0 10px;flex:1;white-space:nowrap}
+.mini{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:7px 0;border-top:1px solid var(--line2);text-align:left;font-size:14px}
+.mini .n{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:500}
+.mini .s{font-size:11px;font-weight:700;white-space:nowrap}
+.areawrap{background:#fff;border-radius:12px}
+.areawrap .names{padding:0 14px 8px}
+.inp{border:1px solid #C9CFD6;border-radius:8px;min-height:44px;padding:0 12px;font-family:inherit;font-size:16px;width:100%;background:#fff;color:var(--ink)}
+textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
+.rowin{display:flex;gap:8px;align-items:center}
+.rowin label{flex:1;font-size:14px;font-weight:600}
+.rowin .inp{width:96px;text-align:center}
+.togg{display:flex;justify-content:space-between;align-items:center;padding:12px 20px 0}
+.cell.off{background:#F1F3F5;color:#9AA3AE}
+
+/* Cómo va */
+.dark{background:#16202A}
+.ro{font-size:11px;font-weight:600;background:rgba(255,255,255,.16);border-radius:999px;padding:4px 10px}
+.card{background:#fff;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card h2{margin:0;font-size:14px;font-weight:700}
+.big3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.big3 b{display:block;font-size:24px;font-weight:700}.big3 span{font-size:11px;color:var(--muted)}
+.stackbar{height:8px;background:#E8EBEF;border-radius:4px;overflow:hidden;display:flex}
+.wk{display:grid;gap:6px;align-items:end;height:110px}
+.wk .c{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:flex-end;height:100%}
+.wk .c div{width:100%;border-radius:4px 4px 0 0}
+.wk .c span{font-size:11px;color:var(--muted)}
+.rowline{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2);gap:8px}
+.rowline:last-child{border-bottom:0}
+
+/* ---------- Ordenador ---------- */
+#desk{display:none}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine){
+  #app{display:none}
+  #desk{display:flex;flex-direction:column;min-height:100vh}
+  .dhead{background:var(--accent);color:#fff;padding:14px 28px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+  .dhead h1{margin:0;font-size:20px;font-weight:700}
+  .dhead .proj{font-size:12px;opacity:.9}
+  .dtools{padding:16px 28px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  .wtabs{display:flex;gap:4px;flex-wrap:wrap}
+  .wtabs button{height:38px;border-radius:8px;border:1px solid #C9CFD6;background:#fff;padding:0 14px;font-size:13px;font-weight:600}
+  .wtabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .dseg{display:flex;background:#E3E6EA;border-radius:8px;padding:3px}
+  .dseg button{height:32px;border-radius:6px;border:0;background:transparent;padding:0 16px;font-size:13px;font-weight:600}
+  .dseg button.on{background:#fff}
+  .dbody{padding:14px 28px 28px;display:flex;gap:20px;align-items:flex-start}
+  .dmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+  .dkpis{display:flex;gap:10px;flex-wrap:wrap}
+  .dkpi{background:#fff;border-radius:10px;padding:10px 16px}
+  .dkpi b{font-size:20px;font-weight:700}.dkpi span{font-size:12px;color:var(--muted)}
+  table.t{border-collapse:separate;border-spacing:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff;width:100%}
+  .t th,.t td{border-bottom:1px solid var(--line2);padding:8px 10px;font-size:13px;text-align:center}
+  .t thead th{background:#F8F9FB;font-size:12px;color:var(--muted);font-weight:600}
+  .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+  .t th[scope=row]{text-align:left;font-weight:600;white-space:nowrap}
+  .cell{min-width:60px;min-height:36px;border-radius:8px;border:2px solid transparent;font-size:13px;font-weight:700}
+  .cell.sel{border-color:var(--accent)}
+  .cell.empty{background:transparent;color:#C9CFD6;cursor:default}
+  .dside{width:400px;flex:none;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:var(--bg);border-radius:14px}
+  .dside .bar2{position:static;border-radius:14px 14px 0 0;padding-top:12px}
+  .dside .fab{display:none}
+  .shade{justify-content:center;align-items:center}
+  .sheet{border-radius:18px;max-width:520px}
+}
+</style>
+</head>
+<body>
+<div id="app"><div class="loading"><div class="spin"></div>Cargando planificación…</div></div>
+<div id="desk"></div>
+<div id="overlay"></div>
+
+<script>
+/*
+ * Panel de voluntarios para Excel (Office.js)
+ * Trabaja directamente sobre las pestañas "Semana N" de la plantilla:
+ *   - 6 bloques de día (L-S) que empiezan en B, J, R, Z, AH, AP; cada bloque:
+ *     +0 Responsable (R) · +1 P/NP · +2 L/A2 · +3 Nombre · +4 BA · +5 Teléfono · +6 C/NC (en cabecera: contador)
+ *   - Franjas de oficio: fila de cabecera (nombre del oficio + contador) y filas de plazas debajo.
+ *   - Una plaza "pedida" tiene P/NP o nombre; una vacante tiene el nombre "Vacante" o vacío.
+ * Datos que no caben en la plantilla (asistencia, notas del día, preferencias) van a una pestaña oculta "_App".
+ * Expone las mismas funciones que la app de Google (getDatos, asignar, mover…) a través de google.script.run.
+ */
+(function () {
+  'use strict';
+  const SEM_RE = /^semana\s*(\d+)\s*$/i;
+  const BLOQUES = [2, 10, 18, 26, 34, 42];          // B J R Z AH AP (columna base 1)
+  const RANGO = 'A1:AV80';
+  const ETIQUETAS = /^(respo|profes|local)/i;
+  const HOJA_APP = '_App';
+  const HOJA_DV = 'Datos Vertical';
+  const BOLSAS = [
+    { hoja: 'Profesionales', codigo: 'P', titulo: 'Profesionales' },
+    { hoja: 'NoProfesionales', codigo: 'NP', titulo: 'No profesionales' },
+    { hoja: 'NoA2', codigo: 'NOA2', titulo: 'NO A2' }
+  ];
+  const CAB_BOLSA = ['ID', 'Nombre', 'BA', 'Telefono', 'Email', 'LocalA2', 'Edad', 'Sexo',
+    'DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'Comentario'];
+  const DISP = ['DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
+  const PATRONES = { 'L-V': [0, 1, 2, 3, 4], 'L-S': [0, 1, 2, 3, 4, 5], 'M-S': [1, 2, 3, 4, 5] }; // índice de bloque
+  const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+  /* ---------- utilidades ---------- */
+  const t = v => (v === null || v === undefined) ? '' : String(v).trim();
+  const norm = s => t(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  function colL(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+  const dir = (c, r) => colL(c) + r;
+  const EPOCH = Date.UTC(1899, 11, 30);
+  function serialAIso(v) {
+    if (typeof v === 'number' && v > 20000) return new Date(EPOCH + Math.round(v) * 86400000).toISOString().slice(0, 10);
+    const m = t(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    return '';
+  }
+  function isoASerial(iso) { const p = iso.split('-').map(Number); return Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - EPOCH) / 86400000); }
+  const diaSemana = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
+  const esVacante = n => !t(n) || norm(n) === 'vacante';
+  const sexo = v => { const x = norm(v); return !x ? '' : (x[0] === 'h' || x[0] === 'v') ? 'H' : (x[0] === 'm' || x[0] === 'f') ? 'M' : ''; };
+  function ahora() { const d = new Date(); const p = x => ('0' + x).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+
+  /* ---------- lectura del libro ---------- */
+  async function leer() {
+    return Excel.run(async ctx => {
+      const wss = ctx.workbook.worksheets;
+      wss.load('items/name');
+      await ctx.sync();
+      const pet = [];
+      wss.items.forEach(ws => {
+        const m = ws.name.match(SEM_RE);
+        if (m) { const r = ws.getRange(RANGO); r.load('values,formulas'); pet.push({ tipo: 'sem', nombre: ws.name, n: Number(m[1]), r }); }
+        else if (ws.name === HOJA_APP || ws.name === HOJA_DV || BOLSAS.some(b => b.hoja === ws.name)) {
+          const r = ws.getUsedRangeOrNullObject(); r.load('values,formulas,rowCount'); pet.push({ tipo: 'otra', nombre: ws.name, r });
+        }
+      });
+      await ctx.sync();
+      const L = { semanas: [], otras: {} };
+      pet.forEach(p => {
+        if (p.tipo === 'sem') L.semanas.push(analizarSemana(p.nombre, p.n, p.r.values, p.r.formulas));
+        else L.otras[p.nombre] = p.r.isNullObject ? { values: [], formulas: [] } : { values: p.r.values, formulas: p.r.formulas };
+      });
+      L.semanas.sort((a, b) => a.n - b.n);
+      L.app = leerApp(L.otras[HOJA_APP]);
+      return L;
+    });
+  }
+
+  function analizarSemana(nombre, n, V, F) {
+    const val = (r, c) => (V[r - 1] || [])[c - 1];
+    const fml = (r, c) => (F[r - 1] || [])[c - 1];
+    // fila TOTAL
+    let fin = V.length;
+    for (let r = 5; r <= V.length; r++) { if (BLOQUES.some(b => /^total$/i.test(t(val(r, b))))) { fin = r; break; } }
+    // cabeceras de franja: la columna del contador (+6) tiene número o fórmula
+    const cabs = [];
+    for (let r = 5; r < fin; r++) {
+      if (BLOQUES.some(b => { const v = val(r, b + 6), f = fml(r, b + 6); return typeof v === 'number' || (typeof f === 'string' && f[0] === '='); })) cabs.push(r);
+    }
+    const franjas = cabs.map((h, i) => ({ h, filas: range(h + 1, (i + 1 < cabs.length ? cabs[i + 1] : fin) - 1) }));
+    const sem = { nombre, n, proyecto: t(val(2, 10)) || t(val(2, 9)), dias: [] };
+    BLOQUES.forEach((b, k) => {
+      const fecha = serialAIso(val(4, b));
+      const dia = { k, b, fecha, franjas: [] };
+      franjas.forEach(fr => {
+        let nombreOf = '', colNombre = 0;
+        for (let c = b; c <= b + 5; c++) { const x = t(val(fr.h, c)); if (x && !ETIQUETAS.test(x)) { nombreOf = x; colNombre = c; break; } }
+        const plazas = fr.filas.map(r => ({
+          r, resp: t(val(r, b)), tipo: t(val(r, b + 1)), loc: t(val(r, b + 2)), nombre: t(val(r, b + 3)),
+          ba: t(val(r, b + 4)), tel: t(val(r, b + 5)), conf: t(val(r, b + 6))
+        }));
+        plazas.forEach(p => { p.pedida = !!(p.tipo || (p.nombre)); p.vacante = p.pedida && esVacante(p.nombre); });
+        dia.franjas.push({ h: fr.h, nombre: nombreOf, colNombre, plazas });
+      });
+      sem.dias.push(dia);
+    });
+    // columna del nombre del oficio por bloque (para franjas vacías)
+    sem.dias.forEach(d => {
+      const usadas = d.franjas.filter(f => f.colNombre).map(f => f.colNombre - d.b);
+      d.offNombre = usadas.length ? usadas[0] : (d.k === 0 ? 3 : 0);
+    });
+    return sem;
+  }
+  function range(a, b) { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; }
+
+  function leerApp(h) {
+    const app = { filas: {}, cfg: {}, n: 0 };
+    if (!h || !h.values.length) return app;
+    h.values.forEach((r, i) => {
+      if (i === 0) return;
+      const k = t(r[0]);
+      if (!k) return;
+      if (k.indexOf('cfg:') === 0) app.cfg[k.slice(4)] = t(r[1]);
+      else app.filas[k] = { asis: t(r[1]), notas: t(r[2]) };
+    });
+    app.n = h.values.length;
+    return app;
+  }
+
+  /* ---------- modelo para la interfaz ---------- */
+  const idDe = (sem, d, p) => sem.nombre + '|' + p.r + '|' + d.b;
+  function buscar(L, id) {
+    const [hoja, r, b] = id.split('|');
+    const sem = L.semanas.find(s => s.nombre === hoja);
+    if (!sem) throw new Error('No encuentro la hoja ' + hoja + '. Recarga.');
+    const d = sem.dias.find(x => x.b === Number(b));
+    for (const f of d.franjas) { const p = f.plazas.find(x => x.r === Number(r)); if (p) return { sem, d, f, p }; }
+    throw new Error('No encuentro ese hueco. Recarga.');
+  }
+  function diaDe(L, fecha) {
+    for (const sem of L.semanas) for (const d of sem.dias) if (d.fecha === fecha && d.franjas.some(f => f.nombre)) return { sem, d };
+    for (const sem of L.semanas) for (const d of sem.dias) if (d.fecha === fecha) return { sem, d };
+    return null;
+  }
+  const franjaDe = (d, area) => d.franjas.find(f => norm(f.nombre) === norm(area));
+
+  function leerBolsas(L) {
+    const conocidos = {};
+    const bolsas = BOLSAS.map(b => {
+      const h = L.otras[b.hoja];
+      let gente = [];
+      if (h && h.values.length > 1) {
+        const cab = h.values[0].map(x => t(x));
+        const ix = k => cab.findIndex(c => norm(c) === norm(k));
+        const g = (r, k) => { const i = ix(k); return i >= 0 ? t(r[i]) : ''; };
+        gente = h.values.slice(1).filter(r => g(r, 'Nombre')).map(r => ({
+          id: g(r, 'ID'), nombre: g(r, 'Nombre'), ba: g(r, 'BA'), tel: g(r, 'Telefono'), email: g(r, 'Email'),
+          local: g(r, 'LocalA2'), areas: '', parejaId: g(r, 'ParejaID'), parejaNombre: g(r, 'ParejaNombre'),
+          disponible: g(r, 'Disponible'), notas: '', edad: g(r, 'Edad'), sexo: sexo(g(r, 'Sexo')),
+          comentario: g(r, 'Comentario'), disp: [''].concat(DISP.map(k => g(r, k)))
+        }));
+      }
+      gente.forEach(p => { conocidos[norm(p.nombre)] = 1; });
+      return { codigo: b.codigo, titulo: b.titulo, hoja: b.hoja, gente, existe: !!h };
+    });
+    // Personas que aparecen en las semanas y no están en ninguna lista: se añaden a su bolsa (P o NP)
+    L.semanas.forEach(sem => sem.dias.forEach(d => d.franjas.forEach(f => f.plazas.forEach(p => {
+      if (esVacante(p.nombre) || conocidos[norm(p.nombre)]) return;
+      conocidos[norm(p.nombre)] = 1;
+      const b = bolsas[p.tipo === 'P' ? 0 : 1];
+      b.gente.push({ id: '', nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.loc, areas: '', parejaId: '', parejaNombre: '', disponible: '', notas: '',
+        email: '', edad: '', sexo: '', comentario: '', disp: ['', '', '', '', '', '', ''], deSemanas: true });
+    }))));
+    bolsas.forEach(b => b.gente.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
+    return bolsas;
+  }
+
+  function datos(L) {
+    const huecos = [], areas = [];
+    let orden = 0;
+    L.semanas.forEach(sem => sem.dias.forEach(d => {
+      if (!d.fecha) return;
+      d.franjas.forEach(f => {
+        if (!f.nombre) return;
+        const ped = f.plazas.filter(p => p.pedida);
+        areas.push({ fecha: d.fecha, area: f.nombre, necesarios: ped.length });
+        ped.forEach((p, i) => {
+          const id = idDe(sem, d, p), a = L.app.filas[id] || {};
+          huecos.push({
+            id, semana: sem.n, fecha: d.fecha, dia: DIAS[diaSemana(d.fecha)], area: f.nombre, necesarios: ped.length, hueco: i + 1,
+            tipoReq: p.tipo, localReq: p.loc, volId: '', nombre: esVacante(p.nombre) ? '' : p.nombre, ba: p.ba, tel: p.tel,
+            conf: p.conf === 'C' ? 'C' : 'NC', asis: esVacante(p.nombre) ? '' : (a.asis || ''), resp: p.resp === 'R' ? 'R' : '', notas: a.notas || '',
+            inactivo: false, orden: orden++
+          });
+        });
+      });
+    }));
+    const proyecto = (L.semanas.find(s => s.proyecto) || {}).proyecto || 'Voluntarios';
+    const bolsas = leerBolsas(L);
+    return {
+      proyecto, usuario: '', ahora: ahora(), huecos, areas, bolsas,
+      config: { patron: PATRONES[L.app.cfg.PatronSemana] ? L.app.cfg.PatronSemana : 'L-V', auto: false, excel: true,
+        listas: { P: bolsas[0].existe, NP: bolsas[1].existe, NOA2: bolsas[2].existe }, importado: '' },
+      vacio: !L.semanas.length
+    };
+  }
+
+  /* ---------- escritura ---------- */
+  // cambios: [{h: hoja, a: 'E6', v: valor}] ; v que empieza por '=' se escribe como fórmula
+  async function escribir(cambios, extra) {
+    if (!cambios.length && !extra) return;
+    await Excel.run(async ctx => {
+      const ws = {};
+      const hoja = n => ws[n] || (ws[n] = ctx.workbook.worksheets.getItem(n));
+      cambios.forEach(c => {
+        const r = hoja(c.h).getRange(c.a);
+        if (typeof c.v === 'string' && c.v[0] === '=') r.formulas = [[c.v]]; else r.values = [[c.v === undefined ? '' : c.v]];
+      });
+      if (extra) await extra(ctx);
+      await ctx.sync();
+    });
+  }
+  function celdasPlaza(sem, d, p, o) {
+    const c = [], m = { resp: 0, tipo: 1, loc: 2, nombre: 3, ba: 4, tel: 5, conf: 6 };
+    Object.keys(o).forEach(k => c.push({ h: sem.nombre, a: dir(d.b + m[k], p.r), v: o[k] }));
+    return c;
+  }
+  const VACIAR = { resp: '', nombre: 'Vacante', ba: '', tel: '', conf: 'NC' };
+  const LIBERAR = { resp: '', tipo: '', loc: '', nombre: '', ba: '', tel: '', conf: '' };
+
+  async function appSet(L, claves) { // claves: {id: {asis, notas}} ó {'cfg:X': {asis: valor}}
+    await Excel.run(async ctx => {
+      let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_APP);
+      await ctx.sync();
+      let filas = L.app.n;
+      if (ws.isNullObject) {
+        ws = ctx.workbook.worksheets.add(HOJA_APP);
+        ws.getRange('A1:C1').values = [['Clave', 'Asistencia', 'Notas']];
+        filas = 1;
+        try { ws.visibility = 'Hidden'; } catch (e) { /* algunas versiones no lo permiten */ }
+      }
+      const r = ws.getUsedRange(); r.load('values'); await ctx.sync();
+      const vals = r.values;
+      Object.keys(claves).forEach(k => {
+        let i = vals.findIndex(x => t(x[0]) === k);
+        const nuevo = Object.assign({}, i >= 0 ? { asis: t(vals[i][1]), notas: t(vals[i][2]) } : {}, claves[k]);
+        if (i < 0) { i = vals.length; vals.push([k, '', '']); }
+        vals[i] = [k, nuevo.asis || '', nuevo.notas || ''];
+        ws.getRange('A' + (i + 1) + ':C' + (i + 1)).values = [vals[i]];
+      });
+      await ctx.sync();
+    });
+  }
+
+  /* ---------- Datos Vertical (se regenera sola) ---------- */
+  async function regenerarDV(L) {
+    const dv = L.otras[HOJA_DV];
+    if (!dv) return;
+    const filas = [];
+    L.semanas.forEach(sem => sem.dias.forEach(d => {
+      if (!d.fecha) return;
+      d.franjas.forEach(f => {
+        if (!f.nombre) return;
+        f.plazas.filter(p => p.pedida).forEach(p => filas.push([isoASerial(d.fecha), f.nombre, p.resp, p.tipo, p.loc, esVacante(p.nombre) ? 'Vacante' : p.nombre, p.ba, p.tel, p.conf]));
+      });
+    }));
+    const antes = Math.max(dv.values.length, 2);
+    const n = filas.length;
+    const tope = Math.max(2000, n + 1);
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(HOJA_DV);
+      if (antes > n + 1) ws.getRange('A' + (n + 2) + ':L' + antes).clear('Contents');
+      if (n) {
+        ws.getRange('A2:I' + (n + 1)).values = filas;
+        const fj = [], fk = [];
+        for (let i = 2; i <= n + 1; i++) {
+          fj.push(['=IF(F' + i + '="", "", IF(F' + i + '="Vacante", 1, 1 / COUNTIF($F$2:$F$' + tope + ', F' + i + ')))']);
+          fk.push(['=IF(E' + i + '="L",1,"")', '=IF(E' + i + '="A2",1,"")']);
+        }
+        ws.getRange('J2:J' + (n + 1)).formulas = fj;
+        ws.getRange('K2:L' + (n + 1)).formulas = fk;
+      }
+      // Amplía a 2000 filas las fórmulas de resumen (N2, P2, R2, T2) que llegaban solo a 200
+      const res = ws.getRange('N2:T2'); res.load('formulas'); await ctx.sync();
+      const fr = res.formulas[0].map(f => typeof f === 'string' && f[0] === '=' ? f.replace(/([A-Z]+\$?)200(?!\d)/g, '$1' + tope) : f);
+      ['N', 'O', 'P', 'Q', 'R', 'S', 'T'].forEach((c, i) => { if (typeof fr[i] === 'string' && fr[i][0] === '=' && fr[i] !== res.formulas[0][i]) ws.getRange(c + '2').formulas = [[fr[i]]]; });
+      try { ctx.workbook.pivotTables.refreshAll(); } catch (e) { /* sin tablas dinámicas */ }
+      await ctx.sync();
+    });
+  }
+
+  /* ---------- operaciones ---------- */
+  async function operar(fn) {
+    const L = await leer();
+    const r = await fn(L) || {};
+    const L2 = await leer();
+    try { await regenerarDV(L2); } catch (e) { console.warn('Datos Vertical', e); }
+    return { datos: datos(L2), msg: r.msg || '' };
+  }
+
+  const API = {
+    async getDatos() { return datos(await leer()); },
+
+    marcarAsistencia: (id, valor) => operar(async L => {
+      const x = buscar(L, id);
+      if (esVacante(x.p.nombre)) throw new Error('Ese hueco está vacante.');
+      const act = (L.app.filas[id] || {}).asis || '';
+      await appSet(L, { [id]: { asis: act === valor ? '' : valor } });
+    }),
+
+    marcarConfirmado: (id, valor) => operar(async L => {
+      const x = buscar(L, id);
+      await escribir(celdasPlaza(x.sem, x.d, x.p, { conf: valor === 'C' ? 'C' : 'NC' }));
+    }),
+
+    hacerResponsable: id => operar(async L => {
+      const x = buscar(L, id);
+      if (esVacante(x.p.nombre)) throw new Error('Ese hueco está vacante.');
+      const c = [];
+      x.f.plazas.forEach(p => { if (p !== x.p && p.resp === 'R') c.push(...celdasPlaza(x.sem, x.d, p, { resp: '' })); });
+      c.push(...celdasPlaza(x.sem, x.d, x.p, { resp: 'R' }));
+      await escribir(c);
+    }),
+
+    quitarDelDia: id => operar(async L => {
+      const x = buscar(L, id);
+      await escribir(celdasPlaza(x.sem, x.d, x.p, VACIAR));
+      if (L.app.filas[id]) await appSet(L, { [id]: { asis: '' } });
+    }),
+
+    asignar: (id, persona) => operar(async L => {
+      const x = buscar(L, id);
+      if (!esVacante(x.p.nombre)) throw new Error('Ese hueco ya está ocupado por ' + x.p.nombre + '. Recarga.');
+      if (ocupadoEseDia(x.d, persona.nombre)) throw new Error(persona.nombre + ' ya está asignado ese día.');
+      const o = { nombre: persona.nombre, ba: persona.ba || '', tel: persona.tel || '', conf: 'NC', resp: '' };
+      if (persona.local && !x.p.loc) o.loc = persona.local;
+      await escribir(celdasPlaza(x.sem, x.d, x.p, o));
+    }),
+
+    mover: (id, fecha, area) => operar(async L => {
+      const x = buscar(L, id);
+      if (esVacante(x.p.nombre)) throw new Error('Ese hueco está vacante.');
+      const dd = diaDe(L, fecha);
+      if (!dd) throw new Error('Ese día no está en ninguna pestaña Semana.');
+      const fd = franjaDe(dd.d, area);
+      if (!fd) throw new Error(area + ' no existe ese día.');
+      if (dd.d === x.d && fd === x.f) throw new Error('Ya está en ese día y oficio.');
+      if (dd.d !== x.d && ocupadoEseDia(dd.d, x.p.nombre)) throw new Error(x.p.nombre + ' ya está asignado ese día.');
+      let dest = fd.plazas.find(p => p.vacante), extra = {};
+      if (!dest) { dest = fd.plazas.find(p => !p.pedida); extra = { tipo: x.p.tipo || 'NP', loc: x.p.loc || '' }; }
+      if (!dest) throw new Error(area + ' está llena ese día y su franja no tiene más filas en el Excel.');
+      const c = celdasPlaza(dd.sem, dd.d, dest, Object.assign(extra, { nombre: x.p.nombre, ba: x.p.ba, tel: x.p.tel, conf: x.p.conf || 'NC', resp: '' }));
+      c.push(...celdasPlaza(x.sem, x.d, x.p, VACIAR));
+      await escribir(c);
+    }),
+
+    anadirHueco: (fecha, area, tipo, loc) => operar(async L => {
+      const dd = diaDe(L, fecha), f = dd && franjaDe(dd.d, area);
+      if (!f) throw new Error('No encuentro ' + area + ' ese día.');
+      const p = f.plazas.find(x => !x.pedida);
+      if (!p) throw new Error('La franja de ' + area + ' no tiene más filas en el Excel.');
+      await escribir(celdasPlaza(dd.sem, dd.d, p, { tipo: tipo || 'NP', loc: loc || 'L', nombre: 'Vacante', conf: 'NC', resp: '' }));
+    }),
+
+    guardarNota: (id, texto) => operar(async L => { buscar(L, id); await appSet(L, { [id]: { notas: String(texto || '').slice(0, 500) } }); }),
+
+    fijarOficio: (fechas, area, n, tipo, loc) => operar(async L => {
+      area = t(area); n = Math.max(0, Number(n) || 0);
+      if (!area) throw new Error('Escribe el nombre del oficio.');
+      const c = [], avisos = [];
+      fechas.forEach(fecha => {
+        const dd = diaDe(L, fecha);
+        if (!dd) { avisos.push('el ' + fecha + ' no está en ninguna semana'); return; }
+        let f = franjaDe(dd.d, area);
+        if (!f) {
+          if (!n) return;
+          // franja libre (sin oficio ni plazas) con capacidad suficiente; la más pequeña que quepa
+          // franjas sin plazas pedidas ese día (vacías o con un oficio que ese día no se pide); primero las que no tienen nombre
+          const libres = dd.d.franjas.filter(x => !x.plazas.some(p => p.pedida)).sort((a, b) => (a.nombre ? 1 : 0) - (b.nombre ? 1 : 0) || a.plazas.length - b.plazas.length);
+          f = libres.find(x => x.plazas.length >= n) || libres.sort((a, b) => b.plazas.length - a.plazas.length)[0];
+          if (!f) { avisos.push('no queda ninguna franja libre el ' + corto(fecha)); return; }
+          if (f.colNombre && f.colNombre !== dd.d.b + dd.d.offNombre) c.push({ h: dd.sem.nombre, a: dir(f.colNombre, f.h), v: '' });
+          c.push({ h: dd.sem.nombre, a: dir(dd.d.b + dd.d.offNombre, f.h), v: area.toUpperCase() });
+          f = { h: f.h, plazas: f.plazas, colNombre: dd.d.b + dd.d.offNombre };
+        }
+        const ped = f.plazas.filter(p => p.pedida), ocup = ped.filter(p => !p.vacante);
+        let objetivo = Math.max(n, ocup.length);
+        if (objetivo > f.plazas.length) { avisos.push(area + ' solo admite ' + f.plazas.length + ' el ' + corto(fecha)); objetivo = f.plazas.length; }
+        if (ocup.length > n) avisos.push('hay ' + ocup.length + ' personas puestas el ' + corto(fecha));
+        if (objetivo > ped.length) {
+          f.plazas.filter(p => !p.pedida).slice(0, objetivo - ped.length).forEach(p => c.push(...celdasPlaza(dd.sem, dd.d, p, { tipo: tipo || (ped[0] && ped[0].tipo) || 'NP', loc: loc || (ped[0] && ped[0].loc) || 'L', nombre: 'Vacante', conf: 'NC' })));
+        } else if (objetivo < ped.length) {
+          ped.filter(p => p.vacante).slice(0, ped.length - objetivo).forEach(p => c.push(...celdasPlaza(dd.sem, dd.d, p, LIBERAR)));
+        }
+        if (n === 0 && !ocup.length) c.push({ h: dd.sem.nombre, a: dir(f.colNombre || dd.d.b + dd.d.offNombre, f.h), v: '' });
+      });
+      await escribir(c);
+      return { msg: avisos.length ? 'Ojo: ' + avisos.join('; ') + '.' : (n ? area + ': ' + n + ' voluntarios' : area + ' no se pide ese día') };
+    }),
+
+    renombrarOficio: (fechas, viejo, nuevo) => operar(async L => {
+      nuevo = t(nuevo);
+      if (!nuevo) throw new Error('Escribe el nombre nuevo.');
+      const c = [];
+      fechas.forEach(fecha => {
+        const dd = diaDe(L, fecha); if (!dd) return;
+        if (franjaDe(dd.d, nuevo) && norm(nuevo) !== norm(viejo)) throw new Error('"' + nuevo + '" ya existe el ' + corto(fecha) + '.');
+        const f = franjaDe(dd.d, viejo);
+        if (f) c.push({ h: dd.sem.nombre, a: dir(f.colNombre, f.h), v: nuevo.toUpperCase() });
+      });
+      if (!c.length) throw new Error('No encuentro ' + viejo + ' en esos días.');
+      await escribir(c);
+      return { msg: viejo + ' ahora es ' + nuevo.toUpperCase() };
+    }),
+
+    crearSemana: patron => operar(async L => {
+      if (!L.semanas.length) throw new Error('No hay ninguna pestaña Semana que copiar.');
+      const dias = PATRONES[patron] || PATRONES['L-V'];
+      const ult = L.semanas[L.semanas.length - 1];
+      const lunes = ult.dias[0].fecha || ult.dias.find(d => d.fecha).fecha;
+      const nuevoLunes = isoASerial(lunes) + 7;
+      const n = ult.n + 1, nombre = 'Semana ' + n;
+      if (L.semanas.some(s => s.nombre === nombre)) throw new Error('Ya existe la pestaña ' + nombre + '.');
+      // plantilla de cada día: el propio día de la semana anterior o, si estaba vacío, el día con oficios más cercano antes
+      const conOficios = ult.dias.filter(d => d.franjas.some(f => f.nombre));
+      const c = [];
+      ult.dias.forEach(d => {
+        const usar = dias.indexOf(d.k) >= 0;
+        const fuente = !usar ? null : (d.franjas.some(f => f.nombre) ? d : (conOficios.filter(x => x.k < d.k).pop() || conOficios[0]));
+        d.franjas.forEach((f, fi) => {
+          const src = fuente ? fuente.franjas[fi] : null;
+          // nombre del oficio
+          const celdaNom = dir(d.b + d.offNombre, f.h);
+          if (f.colNombre && f.colNombre !== d.b + d.offNombre) c.push({ h: nombre, a: dir(f.colNombre, f.h), v: '' });
+          c.push({ h: nombre, a: celdaNom, v: src ? src.nombre : '' });
+          f.plazas.forEach((p, i) => {
+            const sp = src ? src.plazas[i] : null;
+            const o = sp && sp.pedida ? { resp: '', tipo: sp.tipo, loc: sp.loc, nombre: 'Vacante', ba: '', tel: '', conf: 'NC' } : LIBERAR;
+            c.push(...celdasPlaza({ nombre }, d, p, o));
+          });
+        });
+      });
+      const fin = new Date(EPOCH + (nuevoLunes + dias[dias.length - 1]) * 86400000), ini = new Date(EPOCH + (nuevoLunes + dias[0]) * 86400000);
+      const f2 = d => ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '/' + d.getUTCFullYear();
+      c.push({ h: nombre, a: 'B4', v: nuevoLunes }, { h: nombre, a: 'X2', v: n }, { h: nombre, a: 'AH2', v: f2(ini) + ' - ' + f2(fin) });
+      await Excel.run(async ctx => {
+        const nueva = ctx.workbook.worksheets.getItem(ult.nombre).copy('After', ctx.workbook.worksheets.getItem(ult.nombre));
+        nueva.name = nombre;
+        await ctx.sync();
+      });
+      await escribir(c);
+      return { msg: nombre + ' creada (' + f2(ini).slice(0, 5) + '–' + f2(fin).slice(0, 5) + ') con los oficios de la ' + ult.nombre + ', sin voluntarios.' };
+    }),
+
+    guardarPatron: patron => operar(async L => {
+      if (!PATRONES[patron]) throw new Error('Patrón no válido.');
+      await appSet(L, { 'cfg:PatronSemana': { asis: patron } });
+      return { msg: 'Semanas nuevas por defecto: ' + patron };
+    }),
+
+    crearListas: () => operar(async L => {
+      const faltan = BOLSAS.filter(b => !L.otras[b.hoja]);
+      if (!faltan.length) return { msg: 'Las pestañas de listas ya existen.' };
+      await Excel.run(async ctx => {
+        faltan.forEach(b => {
+          const ws = ctx.workbook.worksheets.add(b.hoja);
+          ws.getRange('A1:' + colL(CAB_BOLSA.length) + '1').values = [CAB_BOLSA];
+          ws.getRange('A1:' + colL(CAB_BOLSA.length) + '1').format.font.bold = true;
+        });
+        await ctx.sync();
+      });
+      return { msg: 'Creadas las pestañas: ' + faltan.map(b => b.hoja).join(', ') + '. Pega en ellas tus listas.' };
+    }),
+
+    guardarComentario: (codigo, clave, texto) => operar(async L => {
+      const b = BOLSAS.find(x => x.codigo === codigo);
+      const h = b && L.otras[b.hoja];
+      if (!h) throw new Error('Para guardar comentarios crea antes las pestañas de listas (menú ☰).');
+      const cab = h.values[0].map(x => t(x));
+      let col = cab.findIndex(c => norm(c) === 'comentario');
+      const fila = h.values.findIndex((r, i) => i > 0 && (t(r[cab.findIndex(c => norm(c) === 'id')]) === clave || t(r[cab.findIndex(c => norm(c) === 'nombre')]) === clave));
+      if (fila < 0) throw new Error('Esa persona no está en la pestaña ' + b.hoja + '. Añádela a la lista para poder guardar comentarios.');
+      const c = [];
+      if (col < 0) { col = cab.length; c.push({ h: b.hoja, a: dir(col + 1, 1), v: 'Comentario' }); }
+      c.push({ h: b.hoja, a: dir(col + 1, fila + 1), v: String(texto || '').slice(0, 300) });
+      await escribir(c);
+      return { msg: 'Comentario guardado' };
+    }),
+
+    autocompletar: (fecha, area, nH, nM) => operar(async L => {
+      nH = Math.max(0, Number(nH) || 0); nM = Math.max(0, Number(nM) || 0);
+      const dd = diaDe(L, fecha), f = dd && franjaDe(dd.d, area);
+      if (!f) throw new Error('No encuentro ' + area + ' ese día.');
+      const veces = {}, vino = {};
+      L.semanas.forEach(sem => sem.dias.forEach(d => d.franjas.forEach(fr => fr.plazas.forEach(p => {
+        if (esVacante(p.nombre)) return;
+        const k = norm(p.nombre); veces[k] = (veces[k] || 0) + 1;
+        if ((L.app.filas[idDe(sem, d, p)] || {}).asis === 'Asistió') vino[k] = (vino[k] || 0) + 1;
+      }))));
+      const dw = diaSemana(fecha);
+      const bolsas = leerBolsas(L).filter(b => b.codigo !== 'P');
+      const cand = [];
+      let conSexo = 0;
+      bolsas.forEach(b => b.gente.forEach(p => {
+        if (p.sexo) conSexo++;
+        if (ocupadoEseDia(dd.d, p.nombre)) return;
+        if (norm(p.disponible) === 'no') return;
+        const info = p.disp.some(Boolean), hoy = p.disp[dw] || '';
+        if (info && (!hoy || /^no\b/i.test(hoy))) return;
+        cand.push(Object.assign({}, p, { a: vino[norm(p.nombre)] || 0, v: veces[norm(p.nombre)] || 0, sinInfo: info ? 0 : 1 }));
+      }));
+      if (!conSexo) throw new Error('Para autocompletar hace falta la columna "Sexo" (H o M) en las pestañas de listas.');
+      cand.sort((x, y) => x.sinInfo - y.sinInfo || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
+      const elegidos = cand.filter(c => c.sexo === 'H').slice(0, nH).concat(cand.filter(c => c.sexo === 'M').slice(0, nM));
+      if (!elegidos.length) throw new Error('No hay nadie disponible ese día que cumpla lo pedido.');
+      const huecos = f.plazas.filter(p => p.vacante).concat(f.plazas.filter(p => !p.pedida));
+      const c = [];
+      let puestos = 0;
+      elegidos.forEach((p, i) => {
+        const h = huecos[i]; if (!h) return;
+        const o = { nombre: p.nombre, ba: p.ba, tel: p.tel, conf: 'NC', resp: '' };
+        if (!h.pedida) { o.tipo = 'NP'; o.loc = p.local || 'L'; }
+        c.push(...celdasPlaza(dd.sem, dd.d, h, o)); puestos++;
+      });
+      await escribir(c);
+      const cH = elegidos.slice(0, puestos).filter(x => x.sexo === 'H').length, cM = puestos - cH;
+      let msg = 'Añadidos ' + cH + (cH === 1 ? ' hombre' : ' hombres') + ' y ' + cM + (cM === 1 ? ' mujer' : ' mujeres') + ' a ' + area + '.';
+      if (puestos < elegidos.length) msg += ' La franja del Excel no tiene más filas.';
+      else if (cH < nH || cM < nM) msg += ' No había más disponibles.';
+      return { msg };
+    }),
+
+    importarListas: () => Promise.reject(new Error('En Excel las listas se pegan directamente en las pestañas Profesionales, NoProfesionales y NoA2.')),
+    guardarEnlaceLista: () => Promise.reject(new Error('En Excel las listas van en pestañas del propio libro.'))
+  };
+  function ocupadoEseDia(d, nombre) { return d.franjas.some(f => f.plazas.some(p => !esVacante(p.nombre) && norm(p.nombre) === norm(nombre))); }
+  function corto(iso) { const p = iso.split('-'); return Number(p[2]) + ' ' + MESES[Number(p[1]) - 1]; }
+
+  /* ---------- puente con la interfaz (mismo contrato que google.script.run) ---------- */
+  function corredor() {
+    const h = { ok: null, ko: null };
+    const p = new Proxy({}, {
+      get(_, nombre) {
+        if (nombre === 'withSuccessHandler') return f => { h.ok = f; return p; };
+        if (nombre === 'withFailureHandler') return f => { h.ko = f; return p; };
+        return (...args) => {
+          const fn = API[nombre];
+          if (!fn) { h.ko && h.ko(new Error('Función no disponible en Excel: ' + String(nombre))); return; }
+          Promise.resolve().then(() => fn.apply(null, args)).then(r => h.ok && h.ok(r)).catch(e => {
+            console.error(e);
+            const msg = e && e.code === 'ItemNotFound' ? 'No encuentro una pestaña o celda. Recarga el panel.' : (e && e.message) || String(e);
+            h.ko && h.ko(new Error(msg));
+          });
+        };
+      }
+    });
+    return p;
+  }
+  window.VOL_API = API;
+  window.google = { script: { get run() { return corredor(); } } };
+})();
+
+</script>
+<script>
+/* ================== Estado ================== */
+const S = {
+  data: null,
+  fecha: null,          // día seleccionado (yyyy-mm-dd)
+  vista: 'hoy',         // hoy | semana | comova | buscar
+  pila: [],             // pantallas apiladas: {t:'area',fecha,area} | {t:'ficha',id} | {t:'anadir',fecha,area,huecoId}
+  bolsaTab: 0,
+  q: '',
+  qBuscar: '',
+  deskSel: null,        // {fecha, area} en ordenador
+  deskVista: 'semana',  // semana | dia
+  guardando: false,
+  expand: false        // vista día: nombres desplegados
+};
+
+const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const DOW = ['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'];
+const DIASL = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+
+/* ================== Utilidades ================== */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fD = iso => { const p = iso.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); };
+const largo = iso => { const d = fD(iso); return DIASL[d.getDay()] + ' ' + d.getDate() + ' ' + MESES[d.getMonth()]; };
+const corto = iso => { const d = fD(iso); return d.getDate() + ' ' + MESES[d.getMonth()]; };
+const ini = n => n.split(/\s+/).filter(Boolean).slice(0,2).map(w => w[0]).join('').toUpperCase();
+const telDig = t => String(t || '').replace(/[^\d+]/g, '');
+const waLink = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9) d = '34' + d; return 'https://wa.me/' + d; };
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const ICON = {
+  menu:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  chev:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  home:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"/></svg>',
+  cal:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  chart:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  search:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  search16:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  plus:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  phone:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+  wa:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z"/></svg>',
+  refresh:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>'
+};
+
+/* ================== Cálculos ================== */
+const MQ = window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
+function isDesk() { return MQ.matches; }
+function setData(d) { d.ocultos = d.huecos.filter(h => h.inactivo); d.huecos = d.huecos.filter(h => !h.inactivo); d.config = d.config || { patron: 'L-V', listas: {} }; S.data = d; }
+function persona(nombre) { const bp = bolsaDe(nombre); return bp ? bp.p : null; }
+function dispDe(p, f) { return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
+function hayDisp(p) { return !!(p && p.disp && p.disp.some(Boolean)); }
+function marcas(h) {
+  const p = persona(h.nombre), out = [], d = dispDe(p, h.fecha);
+  if (d && !/entero|todo/i.test(d)) out.push(d);
+  if (p && p.comentario) out.push(p.comentario);
+  if (h.notas) out.push(h.notas);
+  return out;
+}
+function cmt(h) { const m = marcas(h); return m.length ? '<div class="cmt">● ' + esc(m.join(' · ')) + '</div>' : ''; }
+function fechas() { return [...new Set(S.data.huecos.map(h => h.fecha))].sort(); }
+function semanas() {
+  const m = {};
+  S.data.huecos.forEach(h => { (m[h.semana] = m[h.semana] || new Set()).add(h.fecha); });
+  return Object.keys(m).map(Number).sort((a,b)=>a-b).map(n => ({ n, fechas: [...m[n]].sort() }));
+}
+function semanaDe(f) { const h = S.data.huecos.find(x => x.fecha === f); return h ? h.semana : 0; }
+function huecosDe(f, a) { return S.data.huecos.filter(h => h.fecha === f && (a == null || h.area === a)).sort((x,y)=>x.hueco-y.hueco || x.orden-y.orden); }
+function areasDe(f) {
+  const orden = [];
+  S.data.huecos.filter(h => h.fecha === f).sort((a,b)=>a.orden-b.orden).forEach(h => { if (orden.indexOf(h.area) === -1) orden.push(h.area); });
+  return orden;
+}
+function todasAreas() {
+  const o = []; S.data.huecos.slice().sort((a,b)=>a.orden-b.orden).forEach(h => { if (o.indexOf(h.area) === -1) o.push(h.area); }); return o;
+}
+function resumenArea(f, a) {
+  const hs = huecosDe(f, a);
+  const asign = hs.filter(h => h.nombre);
+  const nov = asign.filter(h => h.asis === 'No vino').length;
+  const have = asign.length - nov;
+  const need = hs.length;
+  const vac = hs.filter(h => !h.nombre).length;
+  const pend = asign.filter(h => h.conf !== 'C' && h.asis !== 'No vino').length;
+  const vin = asign.filter(h => h.asis === 'Asistió').length;
+  const resp = asign.find(h => h.resp === 'R');
+  const color = have >= need ? 'var(--ok)' : (need - have > 1 ? 'var(--bad)' : 'var(--warn)');
+  const notas = [];
+  if (resp) notas.push('Resp.: ' + resp.nombre);
+  if (vac) notas.push(vac + (vac === 1 ? ' vacante' : ' vacantes'));
+  if (nov) notas.push(nov + ' no ' + (nov === 1 ? 'vino' : 'vinieron'));
+  if (pend) notas.push(pend + ' sin confirmar');
+  if (!vac && !nov && !resp) notas.push('Completo');
+  return { hs, asign, nov, have, need, vac, pend, vin, resp, color, pct: need ? Math.round(Math.max(0,have)/need*100) : 0, nota: notas.join(' · ') };
+}
+function resumenDia(f) {
+  const hs = huecosDe(f);
+  const asign = hs.filter(h => h.nombre);
+  const nov = asign.filter(h => h.asis === 'No vino');
+  const comida = asign.filter(h => h.conf === 'C' && h.asis !== 'No vino').length; // T. Voluntarios: confirmados
+  return {
+    need: hs.length, previstos: asign.length, conf: asign.filter(h => h.conf === 'C').length,
+    vac: hs.filter(h => !h.nombre).length, noVino: nov.length, vino: asign.filter(h => h.asis === 'Asistió').length,
+    sinMarcar: asign.filter(h => !h.asis).length, comida
+  };
+}
+function bolsaDe(nombre) {
+  for (const b of S.data.bolsas) { const p = b.gente.find(g => norm(g.nombre) === norm(nombre)); if (p) return { b, p }; }
+  return null;
+}
+function parejaDe(p) {
+  if (!p) return null;
+  for (const b of S.data.bolsas) {
+    const q = b.gente.find(g => (p.parejaId && g.id === p.parejaId) || (p.parejaNombre && norm(g.nombre) === norm(p.parejaNombre)));
+    if (q && q !== p) return { b, p: q };
+  }
+  return p.parejaNombre ? { b: null, p: { nombre: p.parejaNombre } } : null;
+}
+function asignadoEn(nombre, f) { return S.data.huecos.find(h => h.fecha === f && norm(h.nombre) === norm(nombre)); }
+function hoyIso() { return S.data.ahora.slice(0,10); }
+function fechaInicial() {
+  const fs = fechas(); const hoy = hoyIso();
+  return fs.find(f => f >= hoy) || fs[fs.length - 1];
+}
+
+/* ================== Servidor ================== */
+function llamar(fn, args, msgOk) {
+  return new Promise((res, rej) => {
+    S.guardando = true; pintarOverlay();
+    const r = google.script.run
+      .withSuccessHandler(d => { S.guardando = false; const m = d && d.datos ? (d.msg || msgOk) : msgOk; setData(d && d.datos ? d.datos : d); pintar(); if (m) toast(m); res(d); })
+      .withFailureHandler(e => { S.guardando = false; pintar(); toast(e && e.message ? e.message : String(e), true); rej(e); });
+    r[fn].apply(r, args || []);
+  });
+}
+function cargar() {
+  google.script.run
+      .withSuccessHandler(d => { if (d.vacio || !d.huecos.length) { document.getElementById('app').innerHTML = '<div class="loading">Este libro no tiene pestañas «Semana N» con oficios.<br><small>Abre el Excel de voluntarios del proyecto.</small><button class="btn" onclick="cargar()">Reintentar</button></div>'; return; } setData(d); if (!S.fecha || fechas().indexOf(S.fecha) === -1) S.fecha = fechaInicial(); pintar(); })
+    .withFailureHandler(e => {
+      document.getElementById('app').innerHTML = '<div class="loading">No se pudo cargar la hoja.<br><small>' + esc(e.message || e) + '</small><button class="btn" onclick="location.reload()">Reintentar</button></div>';
+    })
+    .getDatos();
+}
+
+/* ================== Navegación ================== */
+function ir(p) { S.pila.push(p); pintar(); window.scrollTo(0,0); }
+function atras() { S.pila.pop(); cerrarHoja(); pintar(); }
+function setVista(v) { S.vista = v; S.pila = []; pintar(); window.scrollTo(0,0); }
+function setFecha(f) { S.fecha = f; pintar(); }
+function cambiarSemana(delta) {
+  const ws = semanas(); const i = ws.findIndex(w => w.n === semanaDe(S.fecha));
+  const w = ws[i + delta]; if (w) { S.fecha = w.fechas[0]; pintar(); }
+}
+
+/* ================== Pintado ================== */
+let toastT;
+function toast(msg, err) {
+  clearTimeout(toastT);
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg; el.style.display = 'block';
+  toastT = setTimeout(() => { el.style.display = 'none'; }, err ? 6000 : Math.max(2200, String(msg).length * 70));
+}
+function pintarOverlay() {
+  let el = document.getElementById('saving');
+  if (!el) { el = document.createElement('div'); el.id = 'saving'; el.className = 'saving'; el.textContent = 'Guardando…'; document.body.appendChild(el); }
+  el.style.display = S.guardando ? 'block' : 'none';
+}
+function pintar() {
+  if (!S.data) return;
+  pintarOverlay();
+  const top = S.pila[S.pila.length - 1];
+  let html;
+  if (top && top.t === 'area') html = vArea(top.fecha, top.area, false);
+  else if (top && top.t === 'ficha') html = vFicha(top.id, false);
+  else if (top && top.t === 'anadir') html = vAnadir(top, false);
+  else if (S.vista === 'semana') html = vSemanaMovil();
+  else if (S.vista === 'comova') html = vComoVa();
+  else if (S.vista === 'buscar') html = vBuscar();
+  else html = vHoy();
+  const app = document.getElementById('app');
+  const foco = document.activeElement && document.activeElement.id;
+  const pos = foco ? document.activeElement.selectionStart : null;
+  app.innerHTML = html;
+  if (foco) { const e = document.getElementById(foco); if (e) { e.focus(); try { e.setSelectionRange(pos,pos); } catch(_){} } }
+  pintarDesk();
+}
+
+function tabbar() {
+  const t = (v, ic, l) => '<button class="' + (S.vista === v ? 'on' : '') + '" onclick="setVista(\'' + v + '\')">' + ic + l + '</button>';
+  return '<nav class="tabbar" aria-label="Principal">' + t('hoy', ICON.home, 'Hoy') + t('semana', ICON.cal, 'Semana') + t('comova', ICON.chart, 'Cómo va') + t('buscar', ICON.search, 'Buscar') + '</nav>';
+}
+
+function cabeceraHoy(titulo, segOn) {
+  const ws = semanas(); const sn = semanaDe(S.fecha); const wi = ws.findIndex(w => w.n === sn); const w = ws[wi];
+  return '<header class="hero">' +
+    '<div class="top"><span class="proj">' + esc(S.data.proyecto) + '</span>' +
+    '<span style="display:flex;gap:8px"><button class="iconbtn" aria-label="Listas y ajustes" onclick="abrirAjustes()">' + ICON.menu + '</button><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></span></div>' +
+    '<h1>' + esc(titulo) + '</h1>' +
+    '<div class="weekbar"><button aria-label="Semana anterior" ' + (wi <= 0 ? 'disabled' : '') + ' onclick="cambiarSemana(-1)">‹</button>' +
+    '<span>Semana ' + sn + ' de ' + ws.length + ' · ' + corto(w.fechas[0]) + '–' + corto(w.fechas[w.fechas.length-1]) + '</span>' +
+    '<button aria-label="Semana siguiente" ' + (wi >= ws.length - 1 ? 'disabled' : '') + ' onclick="cambiarSemana(1)">›</button></div>' +
+    '<div class="seg" role="group" aria-label="Vista"><button class="' + (segOn === 'hoy' ? 'on' : '') + '" onclick="setVista(\'hoy\')">Día</button>' +
+    '<button class="' + (segOn === 'semana' ? 'on' : '') + '" onclick="setVista(\'semana\')">Semana completa</button></div>' +
+    '</header>';
+}
+
+function tiraDias() {
+  const w = semanas().find(x => x.n === semanaDe(S.fecha));
+  return '<nav class="days" aria-label="Días">' + w.fechas.map(f => {
+    const d = fD(f); const r = resumenDia(f);
+    return '<button class="day ' + (f === S.fecha ? 'on' : '') + '" onclick="setFecha(\'' + f + '\')" aria-label="' + esc(largo(f)) + '">' +
+      '<span class="dw">' + DOW[d.getDay()] + '</span><span class="dn">' + d.getDate() + '</span>' + (r.vac ? '<span class="dot" aria-label="con vacantes"></span>' : '') + '</button>';
+  }).join('') + '</nav>';
+}
+
+/* ---------- 1. Hoy ---------- */
+function nombresArea(f, a) {
+  const x = resumenArea(f, a);
+  return '<div class="names">' + x.asign.map(h => {
+    const nv = h.asis === 'No vino', si = h.asis === 'Asistió';
+    const st = si ? ['Presente','var(--ok)'] : nv ? ['Ausente','var(--bad)'] : h.conf === 'C' ? ['Confirmado','var(--ok)'] : ['Sin confirmar','var(--muted2)'];
+    return '<button class="mini" onclick="S.deskSel={fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + '};ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span class="n" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) +
+      (h.resp === 'R' ? ' <span class="tag r">R</span>' : '') + (marcas(h).length ? ' <span style="color:var(--warn)" title="' + esc(marcas(h).join(' · ')) + '">●</span>' : '') + '</span><span class="s" style="color:' + st[1] + '">' + st[0] + '</span></button>';
+  }).join('') + (x.vac ? '<div class="mini" style="color:var(--warn)"><span class="n">' + x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') + '</span></div>' : '') + '</div>';
+}
+function esUltimaSemana() { const ws = semanas(); return ws[ws.length - 1].n === semanaDe(S.fecha); }
+function vHoy() {
+  const f = S.fecha; const r = resumenDia(f);
+  const areas = areasDe(f).map(a => {
+    const x = resumenArea(f, a);
+    return '<div class="areawrap"><button class="areacard" onclick="ir({t:\'area\',fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + '})">' +
+      '<div class="body"><div class="row"><span class="nm">' + esc(a) + '</span><span class="cv" style="color:' + x.color + '">' + x.have + '/' + x.need + '</span></div>' +
+      '<div class="bar"><div style="width:' + x.pct + '%;background:' + x.color + '"></div></div>' +
+      '<span class="note">' + esc(x.nota) + '</span></div>' + ICON.chev + '</button>' + (S.expand ? nombresArea(f, a) : '') + '</div>';
+  }).join('');
+  return cabeceraHoy(largo(f), 'hoy') + tiraDias() +
+    '<div class="scroll">' +
+    '<section class="kpis">' +
+      '<div class="kpi"><b>' + r.previstos + '</b><span>Previstos</span></div>' +
+      '<div class="kpi"><b style="color:var(--ok)">' + r.conf + '</b><span>Confirm.</span></div>' +
+      '<div class="kpi"><b style="color:var(--warn)">' + r.vac + '</b><span>Vacantes</span></div>' +
+      '<div class="kpi"><b style="color:var(--bad)">' + r.noVino + '</b><span>No vino</span></div>' +
+    '</section>' +
+    '<div class="meal"><span>T. Voluntarios (confirmados)</span><b>' + r.comida + '</b></div>' +
+    '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
+    '<div class="list">' + areas +
+      '<button class="btn" onclick="nuevoOficio(\'' + f + '\')">+ Añadir oficio</button>' +
+      (esUltimaSemana() ? '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>' : '') +
+    '</div></div>' + tabbar();
+}
+
+/* ---------- Semana (móvil) ---------- */
+function vSemanaMovil() {
+  const w = semanas().find(x => x.n === semanaDe(S.fecha));
+  const bloques = w.fechas.map(f => {
+    const r = resumenDia(f);
+    const filas = areasDe(f).map(a => {
+      const x = resumenArea(f, a);
+      return '<button class="opt" onclick="S.fecha=\'' + f + '\';ir({t:\'area\',fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + '})"><span style="font-weight:600">' + esc(a) + '</span><span style="font-weight:700;color:' + x.color + '">' + x.have + '/' + x.need + '</span></button>';
+    }).join('');
+    return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>' + esc(largo(f)) + '</h2>' +
+      '<span class="chip ' + (r.vac ? 'c-warn' : 'c-ok') + '">' + (r.vac ? r.vac + ' vacantes' : 'Completo') + '</span></div>' +
+      '<div class="stack">' + filas + '</div><span class="note">T. Voluntarios: ' + r.comida + '</span></div>';
+  }).join('');
+  return cabeceraHoy('Semana ' + w.n, 'semana') + '<div class="scroll"><div class="list" style="padding-top:14px">' + bloques + '</div></div>' + tabbar();
+}
+
+/* ---------- 2. Área del día ---------- */
+function vArea(f, a, desk) {
+  const x = resumenArea(f, a);
+  const bg = x.color === 'var(--ok)' ? 'var(--ok-l)' : (x.color === 'var(--bad)' ? 'var(--bad-l)' : 'var(--warn-l)');
+  const gente = x.asign.map(h => tarjetaPersona(h)).join('');
+  const vacs = x.hs.filter(h => !h.nombre).map(h =>
+    '<div class="vac"><div style="display:flex;flex-direction:column;gap:2px"><b>Vacante</b><span class="note">Hueco ' + h.hueco + ' · pide ' + esc(h.tipoReq || '—') + ' ' + esc(h.localReq || '') + '</span></div>' +
+    '<button class="btn warnb" onclick="ir({t:\'anadir\',fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + ',huecoId:\'' + esc(h.id) + '\'})">Asignar</button></div>').join('');
+  return '<header class="bar2"><div class="r">' +
+      (desk ? '' : '<button class="back" aria-label="Volver" onclick="atras()">' + ICON.back + '</button>') +
+      '<div style="flex:1;min-width:0"><h1>' + esc(a) + '</h1><span class="sub">' + esc(largo(f)) + ' · Semana ' + semanaDe(f) + (x.resp ? ' · Resp.: ' + esc(x.resp.nombre) : '') + '</span></div>' +
+      '<span class="pill" style="color:' + x.color + ';background:' + bg + '">' + x.have + '/' + x.need + '</span></div>' +
+    '<div class="chips"><span class="chip c-ok">' + x.vin + ' asistieron</span><span class="chip c-bad">' + x.nov + ' no vinieron</span>' +
+      '<span class="chip c-gray">' + (x.asign.length - x.vin - x.nov) + ' sin marcar</span>' + (x.vac ? '<span class="chip c-warn">' + x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') + '</span>' : '') + '</div>' +
+      '<div class="tools"><button class="btn" onclick="autoDlg(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Autocompletar</button>' +
+      '<button class="btn" onclick="editarOficio(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Editar oficio</button>' +
+      (x.resp && (x.resp.tel || (persona(x.resp.nombre) || {}).tel) ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(waEquipo(f, a)) + '">Lista al resp.</a>' : '') + '</div></header>' +
+    '<div class="list" style="padding-top:12px;padding-bottom:96px">' + gente + vacs +
+      (x.hs.length === 0 ? '<p class="note">Sin huecos.</p>' : '') +
+      '<button class="btn link" onclick="pedirHueco(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">+ Añadir un hueco más en esta área</button>' +
+    '</div>' +
+    '<button class="fab" onclick="anadirDesdeArea(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">' + ICON.plus + 'Añadir voluntario</button>';
+}
+
+function tarjetaPersona(h) {
+  const nv = h.asis === 'No vino', si = h.asis === 'Asistió';
+  const bp = bolsaDe(h.nombre);
+  const tipo = bp ? (bp.b.codigo === 'NOA2' ? 'NO A2' : bp.b.codigo) : (h.tipoReq || '');
+  const loc = bp && bp.p.local ? bp.p.local : (h.localReq || '');
+  return '<div class="person ' + (nv ? 'no' : '') + '">' +
+    '<button class="top" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})">' +
+      '<div class="av">' + esc(ini(h.nombre)) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="pname" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) + '</div>' +
+      '<div class="tags">' + (tipo ? '<span class="tag">' + esc(tipo) + '</span>' : '') + (loc ? '<span class="tag">' + esc(loc) + '</span>' : '') +
+        (h.resp === 'R' ? '<span class="tag r">RESP.</span>' : '') +
+        '<span class="note">' + (h.conf === 'C' ? 'Confirmado' : 'Sin confirmar') + '</span></div>' + cmt(h) + '</div>' +
+      '<span class="st" style="color:' + (si ? 'var(--ok)' : nv ? 'var(--bad)' : 'var(--muted2)') + '">' + (si ? 'Presente' : nv ? 'Ausente' : '—') + '</span>' +
+    '</button>' +
+    '<div class="two">' +
+      '<button class="btn okb ' + (si ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[\'' + esc(h.id) + '\',\'Asistió\'])">✓ Asistió</button>' +
+      '<button class="btn badb ' + (nv ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[\'' + esc(h.id) + '\',\'No vino\'])">✗ No vino</button>' +
+    '</div></div>';
+}
+
+/* ---------- 3. Ficha ---------- */
+function vFicha(id, desk) {
+  const h = S.data.huecos.find(x => x.id === id);
+  if (!h) return '<div class="loading">Ese hueco ya no existe.<button class="btn" onclick="atras()">Volver</button></div>';
+  if (!h.nombre) { return vArea(h.fecha, h.area, desk); }
+  const bp = bolsaDe(h.nombre);
+  const pareja = parejaDe(bp && bp.p);
+  const semana = S.data.huecos.filter(x => x.semana === h.semana && norm(x.nombre) === norm(h.nombre));
+  const aus = semana.filter(x => x.asis === 'No vino').length;
+  const tipo = bp ? bp.b.titulo : (h.tipoReq === 'P' ? 'Profesional' : 'No profesional');
+  const tel = h.tel || (bp && bp.p.tel) || '';
+  const todo = S.data.huecos.filter(x => norm(x.nombre) === norm(h.nombre));
+  const hV = todo.filter(x => x.asis === 'Asistió').length, hN = todo.filter(x => x.asis === 'No vino').length;
+  const p = bp && bp.p, dsp = dispDe(p, h.fecha);
+  const waTxt = waLink(tel) + '?text=' + encodeURIComponent('Hola ' + h.nombre.split(' ')[0] + ', te esperamos el ' + largo(h.fecha).toLowerCase() + ' en ' + h.area + '. ¿Nos confirmas que vienes? Gracias.');
+  let parejaTxt = '';
+  if (pareja) {
+    const en = asignadoEn(pareja.p.nombre, h.fecha);
+    parejaTxt = '<div class="alert">Viene con <b>' + esc(pareja.p.nombre) + '</b>. ' + (en ? 'Ese día está en ' + esc(en.area) + '.' : 'Ese día no está asignada.') + '</div>';
+  }
+  return '<header class="bar2"><div class="r">' +
+    (desk ? '' : '<button class="back" aria-label="Volver" onclick="atras()">' + ICON.back + '</button>') +
+    '<span style="font-size:15px;font-weight:600">Ficha del voluntario</span></div></header>' +
+    '<section class="pad">' +
+      '<div style="display:flex;gap:14px;align-items:center"><div class="av big">' + esc(ini(h.nombre)) + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><h1 style="margin:0;font-size:22px;font-weight:700">' + esc(h.nombre) + '</h1>' +
+      '<div class="tags"><span class="tag">' + esc(tipo) + '</span>' + ((bp && bp.p.local) || h.localReq ? '<span class="tag">' + esc((bp && bp.p.local) || h.localReq) + '</span>' : '') +
+      (h.resp === 'R' ? '<span class="tag r">Responsable</span>' : '') + '</div></div></div>' +
+      parejaTxt +
+      '<div class="panel">' +
+        '<div class="kv"><span>Nº BA</span><span>' + esc(h.ba || (bp && bp.p.ba) || '—') + '</span></div>' +
+        '<div class="kv"><span>Teléfono</span><span>' + esc(tel || '—') + '</span></div>' +
+        '<div class="kv"><span>' + esc(largo(h.fecha)) + '</span><span>' + esc(h.area) + ' · ' + (h.conf === 'C' ? 'Confirmado' : 'Sin confirmar') + '</span></div>' +
+        '<div class="kv"><span>Esta semana</span><span>' + semana.length + (semana.length === 1 ? ' día' : ' días') + ' · ' + aus + (aus === 1 ? ' ausencia' : ' ausencias') + '</span></div>' +
+        '<div class="kv"><span>Historial</span><span>' + todo.length + (todo.length === 1 ? ' día' : ' días') + ' · vino ' + hV + ' · faltó ' + hN + '</span></div>' +
+        (dsp ? '<div class="kv"><span>Disponibilidad ese día</span><span>' + esc(dsp) + '</span></div>' : '') +
+        (p && p.email ? '<div class="kv"><span>Correo</span><span>' + esc(p.email) + '</span></div>' : '') +
+        '<div class="kv"><span>Comentario</span><span style="color:' + (p && p.comentario ? 'var(--warn)' : 'inherit') + '">' + esc((p && p.comentario) || '—') + '</span></div>' +
+        '<div class="kv"><span>Nota de este día</span><span style="color:' + (h.notas ? 'var(--warn)' : 'inherit') + '">' + esc(h.notas || '—') + '</span></div>' +
+      '</div>' +
+      '<div class="two">' + (bp ? '<button class="btn" onclick="comentarioDlg(\'' + esc(h.id) + '\')">Comentario</button>' : '<button class="btn" disabled>Comentario</button>') +
+        '<button class="btn" onclick="notaDlg(\'' + esc(h.id) + '\')">Nota del día</button></div>' +
+      '<div class="two">' +
+        (tel ? '<a class="btn" href="tel:' + esc(telDig(tel)) + '">' + ICON.phone + 'Llamar</a><a class="btn" href="' + esc(waTxt) + '" target="_blank" rel="noopener">' + ICON.wa + 'WhatsApp</a>'
+             : '<button class="btn" disabled>Sin teléfono</button><button class="btn" disabled>WhatsApp</button>') +
+      '</div>' +
+      '<div class="stack">' +
+        '<button class="btn pri" onclick="abrirMover(\'' + esc(h.id) + '\')">Mover a otra área o día</button>' +
+        (h.conf !== 'C' ? '<button class="btn okb" onclick="llamar(\'marcarConfirmado\',[\'' + esc(h.id) + '\',\'C\'],\'Confirmado\')">Marcar como confirmado</button>'
+                        : '<button class="btn" onclick="llamar(\'marcarConfirmado\',[\'' + esc(h.id) + '\',\'NC\'])">Pasar a sin confirmar</button>') +
+        '<button class="btn badb ' + (h.asis === 'No vino' ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[\'' + esc(h.id) + '\',\'No vino\'])">' + (h.asis === 'No vino' ? 'Marcado: no vino (pulsa para quitar)' : 'Marcar no asistencia') + '</button>' +
+        (h.resp !== 'R' ? '<button class="btn" onclick="llamar(\'hacerResponsable\',[\'' + esc(h.id) + '\'],\'Ahora es responsable de ' + esc(h.area.replace(/'/g,'')) + '\')">Hacer responsable del área</button>' : '') +
+        '<button class="btn link" onclick="confirmarQuitar(\'' + esc(h.id) + '\')">Quitar de este día</button>' +
+      '</div>' +
+    '</section>';
+}
+
+/* ---------- Mover (hoja inferior) ---------- */
+let MV = null;
+function abrirMover(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  MV = { id, nombre: h.nombre, semana: h.semana, fecha: h.fecha, area: null };
+  pintarMover();
+}
+function pintarMover() {
+  if (!MV) return;
+  const ws = semanas(); const w = ws.find(x => x.n === MV.semana) || ws[0];
+  const dias = w.fechas.map(f => { const d = fD(f); return '<button class="optday ' + (f === MV.fecha ? 'on' : '') + '" onclick="MV.fecha=\'' + f + '\';MV.area=null;pintarMover()">' + DOW[d.getDay()].slice(0,3) + ' ' + d.getDate() + '</button>'; }).join('');
+  const sems = ws.length > 1 ? '<div class="chips">' + ws.map(x => '<button class="optday ' + (x.n === w.n ? 'on' : '') + '" style="flex:none;padding:0 12px" onclick="MV.semana=' + x.n + ';MV.fecha=\'' + x.fechas[0] + '\';MV.area=null;pintarMover()">Semana ' + x.n + '</button>').join('') + '</div>' : '';
+  const origen = S.data.huecos.find(x => x.id === MV.id);
+  const areas = areasDe(MV.fecha).map(a => {
+    const x = resumenArea(MV.fecha, a);
+    const mismo = origen && origen.fecha === MV.fecha && origen.area === a;
+    const libre = x.vac ? (x.vac === 1 ? '1 hueco' : x.vac + ' huecos') : 'Completo';
+    return '<button class="opt ' + (MV.area === a ? 'on' : '') + '" ' + (mismo ? 'disabled style="opacity:.45"' : '') + ' onclick="MV.area=' + esc(JSON.stringify(a)) + ';pintarMover()"><span style="font-weight:600">' + esc(a) + (mismo ? ' (ahora)' : '') + '</span>' +
+      '<span style="font-size:12px;font-weight:600;color:' + (x.vac ? 'var(--warn)' : 'var(--muted2)') + '">' + libre + '</span></button>';
+  }).join('');
+  const ya = MV.fecha !== (origen && origen.fecha) ? asignadoEn(MV.nombre, MV.fecha) : null;
+  const tgt = MV.area ? MV.area + ' · ' + largo(MV.fecha) : 'elige un área';
+  const sinHueco = MV.area && !resumenArea(MV.fecha, MV.area).vac;
+  abrirHoja('<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center"><h2>Mover a ' + esc(MV.nombre) + '</h2>' +
+    '<button class="back" aria-label="Cerrar" onclick="cerrarHoja()">✕</button></div>' + sems +
+    '<div class="stack"><span class="lab">DÍA</span><div style="display:flex;gap:6px;flex-wrap:wrap">' + dias + '</div></div>' +
+    '<div class="stack"><span class="lab">ÁREA (huecos libres)</span>' + areas + '</div>' +
+    (ya ? '<div class="alert">' + esc(MV.nombre) + ' ya está ese día en ' + esc(ya.area) + '.</div>' : '') +
+    (sinHueco ? '<div class="alert">' + esc(MV.area) + ' está completa: se añadirá un hueco más.</div>' : '') +
+    '<button class="btn pri" ' + (!MV.area || ya ? 'disabled' : '') + ' onclick="hacerMover()">Mover a ' + esc(tgt) + '</button>');
+}
+function hacerMover() {
+  const m = MV; cerrarHoja();
+  llamar('mover', [m.id, m.fecha, m.area], m.nombre + ' movido a ' + m.area).then(() => {
+    const nuevo = S.data.huecos.find(h => h.fecha === m.fecha && h.area === m.area && norm(h.nombre) === norm(m.nombre));
+    if (nuevo) { S.fecha = m.fecha; S.pila = [{ t: 'area', fecha: m.fecha, area: m.area }]; S.deskSel = { fecha: m.fecha, area: m.area }; pintar(); }
+  }).catch(()=>{});
+}
+
+/* ---------- Diálogos ---------- */
+function abrirHoja(html) {
+  document.getElementById('overlay').innerHTML = '<div class="shade" onclick="if(event.target===this)cerrarHoja()"><div class="sheet" role="dialog" aria-modal="true">' + html + '</div></div>';
+}
+function cerrarHoja() { MV = null; document.getElementById('overlay').innerHTML = ''; }
+function confirmarQuitar(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  abrirHoja('<div class="grab"></div><h2>¿Quitar a ' + esc(h.nombre) + '?</h2>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + '. El hueco queda vacante; no se borra ninguna fila.</p>' +
+    '<button class="btn badb on" onclick="cerrarHoja();quitar(\'' + esc(id) + '\')">Quitar de este día</button>' +
+    '<button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function quitar(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  const vuelta = { t: 'area', fecha: h.fecha, area: h.area };
+  llamar('quitarDelDia', [id], h.nombre + ' quitado. Hueco vacante.').then(() => {
+    S.pila = S.pila.filter(p => !(p.t === 'ficha' && p.id === id));
+    if (!S.pila.length || S.pila[S.pila.length-1].t !== 'area') S.pila.push(vuelta);
+    pintar();
+  }).catch(()=>{});
+}
+function pedirHueco(f, a) {
+  abrirHoja('<div class="grab"></div><h2>Añadir un hueco en ' + esc(a) + '</h2><span class="sub">' + esc(largo(f)) + '</span>' +
+    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">P · Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">NP · No profesional</button></div></div>' +
+    '<div class="stack"><span class="lab">PROCEDENCIA</span><div class="two"><button class="btn" id="lc-L" onclick="selLoc(\'L\')">L · Local</button><button class="btn" id="lc-A2" onclick="selLoc(\'A2\')">A2 · No local</button></div></div>' +
+    '<button class="btn pri" onclick="crearHueco(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Añadir hueco vacante</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+  NH = { t: 'NP', l: 'A2' }; selTipo('NP'); selLoc('A2');
+}
+let NH = { t: 'NP', l: 'A2' };
+function selTipo(t) { NH.t = t; ['P','NP'].forEach(x => { const b = document.getElementById('tp-' + x); if (b) b.className = 'btn' + (x === t ? ' okb on' : ''); }); }
+function selLoc(l) { NH.l = l; ['L','A2'].forEach(x => { const b = document.getElementById('lc-' + x); if (b) b.className = 'btn' + (x === l ? ' okb on' : ''); }); }
+function crearHueco(f, a) { cerrarHoja(); llamar('anadirHueco', [f, a, NH.t, NH.l], 'Hueco añadido en ' + a).catch(()=>{}); }
+
+/* ---------- v2: oficios, semanas, autocompletar, comentarios, ajustes ---------- */
+const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+const cab = t => '<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>' + t + '</h2><button class="back" aria-label="Cerrar" onclick="cerrarHoja()">✕</button></div>';
+function semanaFechas(f) { return semanas().find(w => w.n === semanaDe(f)).fechas; }
+function waEquipo(f, a) {
+  const x = resumenArea(f, a); const tel = x.resp.tel || (persona(x.resp.nombre) || {}).tel;
+  const txt = 'Equipo de ' + a + ' · ' + largo(f) + ':\n' + x.asign.map(h => '- ' + h.nombre + (h.resp === 'R' ? ' (responsable)' : '') + (h.conf === 'C' ? '' : ' (sin confirmar)') + (marcas(h).length ? ' · ' + marcas(h).join(' · ') : '')).join('\n') + (x.vac ? '\nVacantes: ' + x.vac : '');
+  return waLink(tel) + '?text=' + encodeURIComponent(txt);
+}
+
+let ED = null;
+function editarOficio(f, a) {
+  const x = resumenArea(f, a);
+  ED = { f, a, sem: false };
+  abrirHoja(cab('Editar ' + esc(a)) + '<span class="sub">' + esc(largo(f)) + '</span>' +
+    '<div class="stack"><span class="lab">NOMBRE DEL OFICIO</span><input class="inp" id="ed-n" value="' + esc(a) + '"></div>' +
+    '<div class="rowin"><label for="ed-c">Voluntarios necesarios</label><input class="inp" id="ed-c" type="number" inputmode="numeric" min="0" max="60" value="' + x.need + '"></div>' +
+    '<div class="stack"><span class="lab">APLICAR A</span><div class="two"><button class="btn okb on" id="ed-d" onclick="edSem(false)">Solo este día</button><button class="btn" id="ed-s" onclick="edSem(true)">Toda la semana</button></div></div>' +
+    '<button class="btn pri" onclick="guardarOficio()">Guardar</button>' +
+    '<button class="btn badb" onclick="quitarOficio()">Este día no hace falta</button>');
+}
+function edSem(v) { ED.sem = v; document.getElementById('ed-d').className = 'btn' + (v ? '' : ' okb on'); document.getElementById('ed-s').className = 'btn' + (v ? ' okb on' : ''); }
+function guardarOficio() {
+  const e = ED, nombre = val('ed-n'), n = Number(val('ed-c'));
+  if (!nombre) { toast('Escribe el nombre del oficio.', true); return; }
+  const fs = e.sem ? semanaFechas(e.f).filter(f => huecosDe(f, e.a).length) : [e.f];
+  const need = resumenArea(e.f, e.a).need;
+  cerrarHoja();
+  const sigue = () => { S.pila.forEach(p => { if (p.t === 'area' && p.area === e.a && fs.indexOf(p.fecha) >= 0) p.area = nombre; }); if (S.deskSel && S.deskSel.area === e.a) S.deskSel.area = nombre; };
+  let pr = Promise.resolve();
+  if (nombre !== e.a) pr = pr.then(() => llamar('renombrarOficio', [fs, e.a, nombre])).then(sigue);
+  if (n !== need || e.sem) pr = pr.then(() => llamar('fijarOficio', [fs, nombre, n, '', '']));
+  pr.then(() => pintar()).catch(() => {});
+}
+function quitarOficio() {
+  const e = ED; cerrarHoja();
+  if (resumenArea(e.f, e.a).asign.length) { toast('Hay personas puestas en ' + e.a + '. Quítalas o muévelas antes.', true); return; }
+  llamar('fijarOficio', [[e.f], e.a, 0, '', '']).then(() => { S.pila = S.pila.filter(p => !(p.t === 'area' && p.area === e.a && p.fecha === e.f)); S.deskSel = null; pintar(); }).catch(() => {});
+}
+
+let NO = null;
+function nuevoOficio(f, a) {
+  NO = { dias: [f] };
+  const fs = semanaFechas(f);
+  abrirHoja(cab(a ? 'Pedir ' + esc(a) : 'Añadir oficio') +
+    '<div class="stack"><span class="lab">OFICIO</span><input class="inp" id="no-n" list="no-l" placeholder="Nombre del oficio" value="' + esc(a || '') + '"><datalist id="no-l">' + todasAreas().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div>' +
+    '<div class="rowin"><label for="no-c">Voluntarios necesarios</label><input class="inp" id="no-c" type="number" inputmode="numeric" min="1" max="60" value="2"></div>' +
+    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">P · Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">NP · No profesional</button></div></div>' +
+    '<div class="stack"><span class="lab">DÍAS</span><div style="display:flex;gap:6px;flex-wrap:wrap">' + fs.map(x => '<button class="optday ' + (x === f ? 'on' : '') + '" id="no-d-' + x + '" onclick="noDia(\'' + x + '\')">' + DOW[fD(x).getDay()] + ' ' + fD(x).getDate() + '</button>').join('') + '</div></div>' +
+    '<button class="btn pri" onclick="crearOficio()">Añadir oficio</button>');
+  NH = { t: 'NP', l: 'A2' }; selTipo('NP');
+}
+function noDia(f) { const i = NO.dias.indexOf(f); if (i >= 0) NO.dias.splice(i, 1); else NO.dias.push(f); document.getElementById('no-d-' + f).className = 'optday' + (i >= 0 ? '' : ' on'); }
+function crearOficio() {
+  const nombre = val('no-n'), n = Number(val('no-c'));
+  if (!nombre || !n || !NO.dias.length) { toast('Indica oficio, número y al menos un día.', true); return; }
+  const ex = todasAreas().find(x => norm(x) === norm(nombre)) || nombre;
+  const dias = NO.dias.slice().sort(); cerrarHoja();
+  llamar('fijarOficio', [dias, ex, n, NH.t, 'A2']).catch(() => {});
+}
+
+function nuevaSemana() {
+  const ws = semanas(), u = ws[ws.length - 1];
+  const op = (p, t) => '<button class="opt" onclick="crearSemanaOk(\'' + p + '\')"><span style="font-weight:600">' + t + '</span><span class="note">' + p + '</span></button>';
+  abrirHoja(cab('Crear la semana siguiente') +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia los oficios de la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + '), sin voluntarios. ¿Qué días tendrá?</p>' +
+    '<div class="stack">' + op('L-V', 'De lunes a viernes') + op('L-S', 'De lunes a sábado') + op('M-S', 'De martes a sábado') + '</div>');
+}
+function crearSemanaOk(p) {
+  cerrarHoja();
+  llamar('crearSemana', [p]).then(() => { const ws = semanas(); S.fecha = ws[ws.length - 1].fechas[0]; S.pila = []; S.deskSel = null; pintar(); }).catch(() => {});
+}
+
+function autoDlg(f, a) {
+  const x = resumenArea(f, a);
+  abrirHoja(cab('Autocompletar ' + esc(a)) +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán huecos') + '. Elige entre No profesionales y NO A2 disponibles ese día, primero quien menos veces ha venido.</p>' +
+    '<div class="rowin"><label for="au-h">Hombres</label><input class="inp" id="au-h" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
+    '<div class="rowin"><label for="au-m">Mujeres</label><input class="inp" id="au-m" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
+    '<button class="btn pri" onclick="autoOk(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Autocompletar</button>');
+}
+function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')); if (!h && !m) { toast('Indica cuántos hombres y cuántas mujeres.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m]).catch(() => {}); }
+
+function comentarioDlg(id) {
+  const h = S.data.huecos.find(x => x.id === id), bp = bolsaDe(h.nombre);
+  abrirHoja(cab('Comentario de ' + esc(h.nombre)) + '<span class="sub">Se ve siempre que esta persona esté asignada. Ej.: «solo tardes», «llega a mediodía».</span>' +
+    '<textarea class="inp" id="cm-t" maxlength="300">' + esc(bp.p.comentario || '') + '</textarea>' +
+    '<button class="btn pri" onclick="comentarioOk(\'' + esc(bp.b.codigo) + '\',' + esc(JSON.stringify(bp.p.id || bp.p.nombre)) + ')">Guardar comentario</button>');
+}
+function comentarioOk(cod, clave) { const t = val('cm-t'); cerrarHoja(); llamar('guardarComentario', [cod, clave, t]).catch(() => {}); }
+function notaDlg(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  abrirHoja(cab('Nota del ' + esc(largo(h.fecha).toLowerCase())) + '<span class="sub">Solo para este día de ' + esc(h.nombre) + '.</span>' +
+    '<textarea class="inp" id="nt-t" maxlength="500">' + esc(h.notas || '') + '</textarea>' +
+    '<button class="btn pri" onclick="notaOk(\'' + esc(id) + '\')">Guardar nota</button>');
+}
+function notaOk(id) { const t = val('nt-t'); cerrarHoja(); llamar('guardarNota', [id, t], 'Nota guardada').catch(() => {}); }
+
+function abrirAjustes() {
+  const c = S.data.config, L = c.listas || {};
+  const pb = p => '<button class="optday ' + (c.patron === p ? 'on' : '') + '" onclick="cerrarHoja();llamar(\'guardarPatron\',[\'' + p + '\']).catch(()=>{})">' + p + '</button>';
+  const est = (k, t) => '<div class="kv"><span>' + t + '</span><span style="color:' + (L[k] ? 'var(--ok)' : 'var(--muted2)') + '">' + (L[k] ? 'pestaña creada' : 'sin pestaña') + '</span></div>';
+  abrirHoja(cab('Listas y ajustes') +
+    '<span class="sub">Las listas de voluntarios de este proyecto van en pestañas del propio Excel: Profesionales, NoProfesionales y NoA2. Columnas: Nombre, BA, Telefono, Email, LocalA2, Edad, Sexo (H/M), DispLunes…DispSabado y Comentario. Pega en ellas tus listas; el panel las lee al recargar.</span>' +
+    '<div class="panel">' + est('P', 'Profesionales') + est('NP', 'No profesionales') + est('NOA2', 'NO A2') + '</div>' +
+    (L.P && L.NP && L.NOA2 ? '' : '<button class="btn pri" onclick="cerrarHoja();llamar(\'crearListas\',[]).catch(()=>{})">Crear las pestañas que faltan</button>') +
+    '<span class="sub">Mientras no haya listas, el panel ofrece a las personas que ya aparecen en las semanas.</span>' +
+    '<div class="stack"><span class="lab">DÍAS POR DEFECTO DE LAS SEMANAS NUEVAS</span><div style="display:flex;gap:6px">' + pb('L-V') + pb('L-S') + pb('M-S') + '</div></div>');
+}
+function listaOk(cod) { const u = val('ls-' + cod); cerrarHoja(); llamar('guardarEnlaceLista', [cod, u]).catch(() => {}); }
+
+/* ---------- 4. Añadir desde bolsas ---------- */
+function anadirDesdeArea(f, a) {
+  const v = huecosDe(f, a).find(h => !h.nombre);
+  ir({ t: 'anadir', fecha: f, area: a, huecoId: v ? v.id : null });
+}
+function vAnadir(ctx, desk) {
+  const f = ctx.fecha, a = ctx.area;
+  const x = resumenArea(f, a);
+  const b = S.data.bolsas[S.bolsaTab];
+  const q = norm(S.q);
+  const filas = b.gente.filter(p => !q || norm(p.nombre + ' ' + p.ba + ' ' + p.areas + ' ' + p.notas).indexOf(q) >= 0).map(p => {
+    const en = asignadoEn(p.nombre, f);
+    const dd = dispDe(p, f);
+    const noDisp = norm(p.disponible) === 'no' || (hayDisp(p) && (!dd || /^no\b/i.test(dd)));
+    return { p, en, noDisp, dd, orden: en ? 2 : (noDisp ? 3 : (dd ? 0 : 1)) };
+  }).sort((u, v) => u.orden - v.orden || u.p.nombre.localeCompare(v.p.nombre, 'es'));
+  const rows = filas.map(r => {
+    const p = r.p;
+    const meta = [p.local, p.areas].filter(Boolean).join(' · ') || (p.ba ? 'BA ' + p.ba : '');
+    let avail, col, btn;
+    if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
+    else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button>'; }
+    else if (r.noDisp) { avail = 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else { avail = (r.dd ? 'Disponible ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo/i.test(r.dd) ? ' · ' + r.dd : ''); col = 'var(--ok)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '');
+    return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span><span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
+  }).join('');
+  const falta = x.vac ? 'falta' + (x.vac === 1 ? ' 1 persona' : 'n ' + x.vac + ' personas') : 'completo · se añadirá un hueco';
+  return '<header class="bar2"><div class="r">' +
+      '<button class="back" aria-label="Volver" onclick="atras()">' + ICON.back + '</button>' +
+      '<div style="flex:1"><h1 style="font-size:19px">Añadir a ' + esc(a) + '</h1><span class="sub">' + esc(largo(f)) + ' · ' + falta + '</span></div></div>' +
+    '<div class="tabs2" role="tablist" aria-label="Bolsa">' + S.data.bolsas.map((bb, i) => '<button role="tab" class="' + (i === S.bolsaTab ? 'on' : '') + '" onclick="S.bolsaTab=' + i + ';pintar()">' + esc(bb.titulo) + '</button>').join('') + '</div>' +
+    '<label class="search">' + ICON.search16 + '<input id="qb" aria-label="Buscar en la bolsa" placeholder="Nombre, BA o especialidad" value="' + esc(S.q) + '" oninput="S.q=this.value;pintar()"></label>' +
+    '<span class="sub">Pestaña ' + esc(b.titulo) + ' · primero los disponibles ese día</span></header>' +
+    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">No hay nadie en esta bolsa con ese filtro.</p>') + '</div>';
+}
+function ctxAnadir() { return S.pila[S.pila.length - 1]; }
+function asignarP(tab, key) {
+  const ctx = ctxAnadir();
+  const p = S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key);
+  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
+  const v = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre && (!ctx.huecoId || h.id === ctx.huecoId)) || huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
+  if (v) { hacer(v.id).catch(()=>{}); return; }
+  // Sin vacante: se crea un hueco y se ocupa
+  const tipo = S.data.bolsas[tab].codigo === 'P' ? 'P' : 'NP';
+  llamar('anadirHueco', [ctx.fecha, ctx.area, tipo, p.local || 'A2']).then(() => {
+    const nv = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
+    if (nv) return hacer(nv.id);
+  }).catch(()=>{});
+}
+function avisoPareja(p, ctx) {
+  const pj = parejaDe(p);
+  if (!pj || !pj.p || !pj.p.nombre) { volverAlArea(ctx); return; }
+  const en = asignadoEn(pj.p.nombre, ctx.fecha);
+  if (en) { toast('Su pareja ' + pj.p.nombre + ' ya está ese día en ' + en.area); volverAlArea(ctx); return; }
+  const tab = pj.b ? S.data.bolsas.indexOf(pj.b) : -1;
+  abrirHoja('<div class="grab"></div><h2>¿Invitar también a ' + esc(pj.p.nombre) + '?</h2>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(p.nombre) + ' viene con su pareja. ' + esc(pj.p.nombre) + ' no está asignada el ' + esc(largo(ctx.fecha)) + '.</p>' +
+    (tab >= 0 ? '<button class="btn pri" onclick="cerrarHoja();asignarP(' + tab + ',' + JSON.stringify(pj.p.id || pj.p.nombre).replace(/"/g,'&quot;') + ')">Añadir a ' + esc(pj.p.nombre) + ' en ' + esc(ctx.area) + '</button>' +
+                '<button class="btn" onclick="cerrarHoja();S.bolsaTab=' + tab + ';S.q=' + JSON.stringify(pj.p.nombre).replace(/"/g,'&quot;') + ';pintar()">Elegir otra área</button>' : '') +
+    '<button class="btn" onclick="cerrarHoja();volverAlArea(ctxAnadir())">Ahora no</button>');
+}
+function volverAlArea(ctx) {
+  if (!ctx) return;
+  const top = S.pila[S.pila.length - 1];
+  if (top && top.t === 'anadir') { S.pila.pop(); S.q = ''; }
+  pintar();
+}
+function moverAqui(huecoId) {
+  const ctx = ctxAnadir();
+  const h = S.data.huecos.find(x => x.id === huecoId);
+  abrirHoja('<div class="grab"></div><h2>¿Mover a ' + esc(h.nombre) + '?</h2>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Pasa de ' + esc(h.area) + ' a ' + esc(ctx.area) + ' el ' + esc(largo(ctx.fecha)) + '. Su hueco en ' + esc(h.area) + ' quedará vacante.</p>' +
+    '<button class="btn pri" onclick="cerrarHoja();moverAquiOk(\'' + esc(huecoId) + '\')">Mover aquí</button>' +
+    '<button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+
+function moverAquiOk(huecoId) {
+  const ctx = ctxAnadir();
+  const h = S.data.huecos.find(x => x.id === huecoId);
+  const bp = bolsaDe(h.nombre);
+  llamar('mover', [huecoId, ctx.fecha, ctx.area], h.nombre + ' movido a ' + ctx.area)
+    .then(() => { if (bp) avisoPareja(bp.p, ctx); else volverAlArea(ctx); })
+    .catch(()=>{});
+}
+
+/* ---------- Buscar ---------- */
+function vBuscar() {
+  const q = norm(S.qBuscar);
+  let res = '';
+  if (q.length >= 2) {
+    const porPersona = {};
+    S.data.huecos.filter(h => h.nombre && norm(h.nombre).indexOf(q) >= 0).forEach(h => { (porPersona[h.nombre] = porPersona[h.nombre] || []).push(h); });
+    const bolsa = [];
+    S.data.bolsas.forEach(b => b.gente.forEach(p => { if (norm(p.nombre).indexOf(q) >= 0 && !porPersona[p.nombre]) bolsa.push({ b, p }); }));
+    res = Object.keys(porPersona).sort((a,b)=>a.localeCompare(b,'es')).map(n => {
+      const hs = porPersona[n].sort((a,b)=>a.fecha.localeCompare(b.fecha));
+      return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n) + '</h2></div>' +
+        '<div class="stack">' + hs.map(h => '<button class="opt" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span>' + esc(largo(h.fecha)) + '</span><span style="font-weight:600">' + esc(h.area) + (h.asis === 'No vino' ? ' · no vino' : '') + '</span></button>').join('') + '</div></div>';
+    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span></div>' +
+      (x.p.tel ? '<a class="btn" href="tel:' + esc(telDig(x.p.tel)) + '" aria-label="Llamar">' + ICON.phone + '</a>' : '') + '</div>').join('');
+    if (!res) res = '<p class="note">Nadie coincide con «' + esc(S.qBuscar) + '».</p>';
+  } else res = '<p class="note">Escribe al menos dos letras del nombre.</p>';
+  return '<header class="bar2"><h1>Buscar voluntario</h1>' +
+    '<label class="search">' + ICON.search16 + '<input id="qs" aria-label="Buscar" placeholder="Nombre" value="' + esc(S.qBuscar) + '" oninput="S.qBuscar=this.value;pintar()"></label></header>' +
+    '<div class="scroll"><div class="list" style="padding-top:12px">' + res + '</div></div>' + tabbar();
+}
+
+/* ---------- 6. Cómo va (solo lectura) ---------- */
+function vComoVa() {
+  const f = S.fecha; const r = resumenDia(f);
+  const cub = r.previstos - r.noVino;
+  const pct = r.need ? Math.round(cub / r.need * 100) : 0;
+  const w = semanas().find(x => x.n === semanaDe(f));
+  const seg = (n, c) => r.need ? '<div style="width:' + (n / r.need * 100) + '%;background:' + c + '"></div>' : '';
+  const areas = areasDe(f).map(a => {
+    const x = resumenArea(f, a);
+    const att = x.vin + ' asist.' + (x.nov ? ' · ' + x.nov + ' no vino' : '') + ((x.asign.length - x.vin - x.nov) ? ' · ' + (x.asign.length - x.vin - x.nov) + ' sin marcar' : '');
+    return '<div class="rowline"><span style="font-size:14px;font-weight:600">' + esc(a) + '</span><div style="display:flex;gap:8px;align-items:center"><span class="note">' + esc(att) + '</span>' +
+      '<span style="font-size:13px;font-weight:700;color:' + x.color + ';min-width:34px;text-align:right">' + x.have + '/' + x.need + '</span></div></div>';
+  }).join('');
+  const barras = w.fechas.map(fx => {
+    const rr = resumenDia(fx); const p = rr.need ? (rr.previstos - rr.noVino) / rr.need : 0;
+    return '<button class="c" style="border:0;background:transparent;padding:0" onclick="setFecha(\'' + fx + '\')" aria-label="' + esc(largo(fx)) + ': ' + Math.round(p*100) + '%"><div style="height:' + Math.max(4, Math.round(p * 80)) + 'px;background:' + (p < 1 ? '#E8833A' : '#2E9E5E') + ';outline:' + (fx === f ? '2px solid var(--ink)' : 'none') + '"></div><span>' + DOW[fD(fx).getDay()][0] + ' ' + fD(fx).getDate() + '</span></button>';
+  }).join('');
+  return '<header class="hero dark"><div class="top"><span class="proj">' + esc(S.data.proyecto) + '</span><span class="ro">Solo lectura</span></div>' +
+    '<h1 style="font-size:24px">Cómo va el proyecto</h1><span style="font-size:13px;opacity:.85">Semana ' + w.n + ' de ' + semanas().length + ' · actualizado ' + S.data.ahora.slice(11) + '</span></header>' +
+    tiraDias() +
+    '<div class="scroll"><div class="list" style="padding-top:14px">' +
+      '<section class="card"><h2>' + esc(largo(f)) + '</h2>' +
+        '<div class="big3"><div><b>' + pct + '%</b><span>Cobertura (' + cub + '/' + r.need + ')</span></div><div><b style="color:var(--ok)">' + r.vino + '</b><span>Asistieron</span></div><div><b style="color:var(--bad)">' + r.noVino + '</b><span>No vinieron</span></div></div>' +
+        '<div class="stackbar">' + seg(r.vino, '#127A3E') + seg(r.noVino, '#B42318') + seg(r.sinMarcar, '#9AA3AE') + '</div>' +
+        '<span class="note">Verde: asistieron · Rojo: no vinieron · Gris: sin marcar · Resto: vacantes</span>' +
+        '<div class="kv" style="border-top:1px solid var(--line2);border-bottom:0"><span>T. Voluntarios (confirmados)</span><span>' + r.comida + '</span></div></section>' +
+      '<section class="panel" style="padding:6px 14px">' + areas + '</section>' +
+      '<section class="card"><h2>Semana ' + w.n + '</h2><div class="wk" style="grid-template-columns:repeat(' + w.fechas.length + ',minmax(0,1fr))">' + barras + '</div>' +
+        '<span class="note">Cobertura por día. Naranja: hay vacantes o ausencias.</span></section>' +
+    '</div></div>' + tabbar();
+}
+
+/* ================== 5. Ordenador ================== */
+function pintarDesk() {
+  const el = document.getElementById('desk');
+  if (!isDesk()) { el.innerHTML = ''; return; }
+  const ws = semanas(); const sn = semanaDe(S.fecha); const w = ws.find(x => x.n === sn);
+  const areas = todasAreas().filter(a => w.fechas.some(f => huecosDe(f, a).length));
+  const tot = w.fechas.reduce((acc, f) => { const r = resumenDia(f); acc.need += r.need; acc.prev += r.previstos; acc.conf += r.conf; acc.vac += r.vac; acc.nov += r.noVino; return acc; }, { need:0, prev:0, conf:0, vac:0, nov:0 });
+  const kp = S.deskVista === 'dia' ? resumenDia(S.fecha) : null;
+  const kpis = kp
+    ? [[kp.previstos,'previstos',''],[kp.conf,'confirmados','var(--ok)'],[kp.vac,'vacantes','var(--warn)'],[kp.noVino,'no vinieron','var(--bad)'],[kp.comida,'T. Voluntarios','']]
+    : [[tot.prev,'previstos en la semana',''],[tot.conf,'confirmados','var(--ok)'],[tot.vac,'vacantes','var(--warn)'],[tot.nov,'no vinieron','var(--bad)']];
+  let main;
+  if (S.deskVista === 'semana') {
+    main = '<div style="overflow-x:auto"><table class="t" style="min-width:680px"><thead><tr><th scope="col" style="text-align:left">Área</th>' +
+      w.fechas.map(f => { const r = resumenDia(f); return '<th scope="col" style="color:' + (r.vac ? 'var(--warn)' : 'var(--muted)') + '">' + DOW[fD(f).getDay()] + ' ' + fD(f).getDate() + '<br><span style="font-weight:500">T. Vol. ' + r.comida + '</span></th>'; }).join('') +
+      '</tr></thead><tbody>' + areas.map(a => '<tr><th scope="row">' + esc(a) + '</th>' + w.fechas.map(f => {
+        const x = resumenArea(f, a);
+        if (!x.need) return '<td><button class="cell off" aria-label="' + esc(a + ', ' + largo(f) + ': no se pide') + '" onclick="nuevoOficio(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">0/0</button></td>';
+        const bg = x.color === 'var(--ok)' ? 'var(--ok-l)' : (x.color === 'var(--bad)' ? 'var(--bad-l)' : 'var(--warn-l)');
+        const sel = S.deskSel && S.deskSel.fecha === f && S.deskSel.area === a;
+        return '<td><button class="cell ' + (sel ? 'sel' : '') + '" style="background:' + bg + ';color:' + x.color + '" aria-label="' + esc(a + ', ' + largo(f) + ': ' + x.have + ' de ' + x.need) + '" onclick="deskPick(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">' + x.have + '/' + x.need + (x.resp ? '' : '<span style="font-weight:500;font-size:10px;display:block;opacity:.8">sin resp.</span>') + '</button></td>';
+      }).join('') + '</tr>').join('') + '</tbody></table></div>' +
+      '<p style="margin:0;font-size:12px;color:var(--muted)">Pulsa una casilla para ver quién está y trabajar con ella. Las casillas grises 0/0 son oficios que ese día no se piden: púlsalas para pedirlos.</p>';
+  } else {
+    main = '<div style="display:flex;gap:6px;flex-wrap:wrap">' + w.fechas.map(f => '<button class="optday ' + (f === S.fecha ? 'on' : '') + '" style="flex:none;padding:0 14px" onclick="S.fecha=\'' + f + '\';S.deskSel=null;pintar()">' + esc(largo(f)) + '</button>').join('') + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button><button class="btn" style="min-height:36px;font-size:13px" onclick="nuevoOficio(\'' + S.fecha + '\')">+ Añadir oficio</button></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;align-items:start">' + areasDe(S.fecha).map(a => {
+        const x = resumenArea(S.fecha, a);
+        return '<div class="areawrap" style="border:2px solid ' + (S.deskSel && S.deskSel.area === a && S.deskSel.fecha === S.fecha ? 'var(--accent)' : 'transparent') + '"><button class="areacard" onclick="deskPick(\'' + S.fecha + '\',' + esc(JSON.stringify(a)) + ')"><div class="body"><div class="row"><span class="nm">' + esc(a) + '</span><span class="cv" style="color:' + x.color + '">' + x.have + '/' + x.need + '</span></div><div class="bar"><div style="width:' + x.pct + '%;background:' + x.color + '"></div></div><span class="note">' + esc(x.nota) + '</span></div></button>' + (S.expand ? nombresArea(S.fecha, a) : '') + '</div>';
+      }).join('') + '</div>';
+  }
+  // Panel lateral: reutiliza las pantallas móviles
+  let side;
+  const top = S.pila[S.pila.length - 1];
+  if (top && top.t === 'ficha') side = vFicha(top.id, false);
+  else if (top && top.t === 'anadir') side = vAnadir(top, false);
+  else if (S.deskSel) side = vArea(S.deskSel.fecha, S.deskSel.area, true);
+  else side = '<div class="loading" style="padding:60px 24px;text-align:center">Elige una casilla para ver el detalle del área ese día.</div>';
+
+  el.innerHTML = '<header class="dhead"><div><div class="proj">Proyecto · Coordinación</div><h1>' + esc(S.data.proyecto) + '</h1></div>' +
+      '<div style="display:flex;gap:10px;align-items:center"><span style="font-size:12px;opacity:.85">' + esc(S.data.usuario || '') + '</span><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></div></header>' +
+    '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button></nav>' +
+      '<div class="dseg" role="group" aria-label="Vista"><button class="' + (S.deskVista === 'semana' ? 'on' : '') + '" onclick="S.deskVista=\'semana\';pintar()">Semana</button><button class="' + (S.deskVista === 'dia' ? 'on' : '') + '" onclick="S.deskVista=\'dia\';pintar()">Día</button></div></div>' +
+    '<div class="dbody"><main class="dmain"><div class="dkpis">' + kpis.map(k => '<div class="dkpi"><b style="color:' + (k[2] || 'inherit') + '">' + k[0] + '</b> <span>' + k[1] + '</span></div>').join('') + '</div>' + main + '</main>' +
+    '<aside class="dside" aria-label="Detalle">' + side + '</aside></div>';
+}
+function deskPick(f, a) { S.fecha = f; S.deskSel = { fecha: f, area: a }; S.pila = []; pintar(); }
+
+window.addEventListener('resize', () => { if (S.data) pintar(); });
+if (window.Office && Office.onReady) Office.onReady(() => cargar()); else cargar();
+</script>
+</body>
+</html>
