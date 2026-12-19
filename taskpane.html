@@ -388,6 +388,17 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       b.gente.push({ id: '', nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.loc, areas: '', parejaId: '', parejaNombre: '', disponible: '', notas: '',
         email: '', edad: '', sexo: '', comentario: '', disp: ['', '', '', '', '', '', ''], deSemanas: true });
     }))));
+    // Pareja: en la lista puede ir el BA o el nombre del cónyuge, en una sola de las dos personas o en ambas
+    const todos = [].concat(...bolsas.map(b => b.gente));
+    const porBA = {}, porNom = {};
+    todos.forEach(p => { if (p.ba) porBA[t(p.ba)] = p; porNom[norm(p.nombre)] = p; });
+    todos.forEach(p => {
+      const v = t(p.parejaNombre); if (!v) return;
+      const q = porBA[v.replace(/\D/g, '')] || porBA[v] || porNom[norm(v)];
+      if (!q || q === p) return;
+      p.parejaNombre = q.nombre; p.parejaId = q.id || '';
+      if (!t(q.parejaNombre)) { q.parejaNombre = p.nombre; q.parejaId = p.id || ''; }
+    });
     bolsas.forEach(b => b.gente.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
     return bolsas;
   }
@@ -1415,7 +1426,7 @@ function abrirAjustes() {
   const fila = (k, t) => '<div class="stack"><span class="lab">' + t + ' · ' + (L[k] ? '<span style="color:var(--ok)">pestaña creada</span>' : 'sin pestaña') + '</span>' +
     '<label class="btn" style="cursor:pointer">Importar archivo (.xlsx o .csv)<input type="file" accept=".xlsx,.xls,.csv" class="sr" onchange="importarArchivo(\'' + k + '\', this)"></label></div>';
   abrirHoja(cab('Listas y ajustes') +
-    '<span class="sub">Importa la lista de voluntarios de cada tipo desde su archivo (Excel o CSV). Lee las columnas Nombre y apellidos, Teléfono, BA, Correo, Edad, Sexo (Hermano/Hermana), Pareja o cónyuge, Local/A2 y la disponibilidad de lunes a sábado (día entero, medio día, mañanas, tardes). Añade a los nuevos y actualiza a los que ya están (por BA o nombre); no borra a nadie. Puedes repetir la importación cada vez que la lista cambie.</span>' +
+    '<span class="sub">Importa la lista de voluntarios de cada tipo desde su archivo (Excel o CSV). Lee las columnas Nombre y apellidos, Teléfono, BA, Correo, Edad, Hermano/a (H o M), Pareja (BA o nombre del cónyuge), Local/A2 y la disponibilidad de lunes a sábado (día entero, medio día, mañanas, tardes). Añade a los nuevos y actualiza a los que ya están (por BA o nombre); no borra a nadie. Puedes repetir la importación cada vez que la lista cambie.</span>' +
     fila('P', 'PROFESIONALES') + fila('NP', 'NO PROFESIONALES / LOCALES') + fila('NOA2', 'NO A2') +
     '<div class="stack"><span class="lab">DÍAS POR DEFECTO DE LAS SEMANAS NUEVAS</span><div style="display:flex;gap:6px">' + pb('L-V') + pb('L-S') + pb('M-S') + '</div></div>');
 }
