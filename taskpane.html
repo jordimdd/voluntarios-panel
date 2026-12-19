@@ -226,7 +226,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   'use strict';
   const SEM_RE = /^semana\s*(\d+)\s*$/i;
   const BLOQUES = [2, 10, 18, 26, 34, 42];          // B J R Z AH AP (columna base 1)
-  const RANGO = 'A1:AV80';
+  const RANGO = 'A1:AV400';
+  const HOJA_PLANTILLA = 'Plantilla';
+  const FIJOS = [{ nombre: 'ADMINISTRACION', filas: 4, re: /^administraci/i }, { nombre: 'SEGURIDAD', filas: 3, re: /^seguridad/i }, { nombre: 'HOGAR', filas: 5, re: /^hogar/i }];
+  const esFijo = n => FIJOS.some(f => f.re.test(norm(n)));
+  const COLORES = { C: '#D9F2D0', NC: '#FFF2CC', VACANTE: '#D9B3E6' };
   const ETIQUETAS = /^(respo|profes|local)/i;
   const HOJA_APP = '_App';
   const HOJA_DV = 'Datos Vertical';
@@ -282,7 +286,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         }
       });
       await ctx.sync();
-      const L = { semanas: [], otras: {} };
+      const L = { semanas: [], otras: {}, hojas: wss.items.map(w => w.name) };
       pet.forEach(p => {
         if (p.tipo === 'sem') L.semanas.push(analizarSemana(p.nombre, p.n, p.r.values, p.r.formulas));
         else L.otras[p.nombre] = p.r.isNullObject ? { values: [], formulas: [] } : { values: p.r.values, formulas: p.r.formulas };
@@ -305,7 +309,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       if (BLOQUES.some(b => { const v = val(r, b + 6), f = fml(r, b + 6); return typeof v === 'number' || (typeof f === 'string' && f[0] === '='); })) cabs.push(r);
     }
     const franjas = cabs.map((h, i) => ({ h, filas: range(h + 1, (i + 1 < cabs.length ? cabs[i + 1] : fin) - 1) }));
-    const sem = { nombre, n, proyecto: t(val(2, 10)) || t(val(2, 9)), dias: [] };
+    const sem = { nombre, n, proyecto: t(val(2, 10)) || t(val(2, 9)), dias: [], fin, cabs, franjasFilas: franjas, V };
     BLOQUES.forEach((b, k) => {
       const fecha = serialAIso(val(4, b));
       const dia = { k, b, fecha, franjas: [] };
@@ -453,7 +457,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     Object.keys(o).forEach(k => c.push({ h: sem.nombre, a: dir(d.b + m[k], p.r), v: o[k] }));
     return c;
   }
-  const VACIAR = { resp: '', nombre: 'Vacante', ba: '', tel: '', conf: 'NC' };
+  const VACIAR = { nombre: 'Vacante', ba: '', tel: '', loc: '', conf: '' };
   const LIBERAR = { resp: '', tipo: '', loc: '', nombre: '', ba: '', tel: '', conf: '' };
 
   async function appSet(L, claves) { // claves: {id: {asis, notas}} ó {'cfg:X': {asis: valor}}
@@ -478,6 +482,246 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       });
       await ctx.sync();
     });
+  }
+
+
+  /* ---------- estructura de la hoja: franjas, filas, fórmulas y formatos ---------- */
+  async function leerSemana(hoja) {
+    return Excel.run(async ctx => {
+      const r = ctx.workbook.worksheets.getItem(hoja).getRange(RANGO);
+      r.load('values,formulas'); await ctx.sync();
+      const m = hoja.match(SEM_RE);
+      return analizarSemana(hoja, m ? Number(m[1]) : 0, r.values, r.formulas);
+    });
+  }
+  const catDe = p => p.resp === 'R' ? 'r' : (p.tipo === 'P' ? 'p' : 'v');
+  function cuenta(f) {
+    const o = { r: 0, p: 0, v: 0 };
+    f.plazas.filter(p => p.pedida).forEach(p => o[catDe(p)]++);
+    return o;
+  }
+  const ultimaFila = fr => fr.filas.length ? fr.filas[fr.filas.length - 1] : fr.h;
+
+  // Inserta n filas completas antes de la fila "antes", copiando el formato de las filas modelo
+  async function insertarFilas(hoja, antes, n, filaCab, filaPlaza, conCabecera) {
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(hoja);
+      ws.getRange(antes + ':' + (antes + n - 1)).insert('Down');
+      const mv = x => x >= antes ? x + n : x;
+      for (let i = 0; i < n; i++) {
+        const src = (conCabecera && i === 0) ? mv(filaCab) : mv(filaPlaza);
+        ws.getRange((antes + i) + ':' + (antes + i)).copyFrom(ws.getRange(src + ':' + src), 'Formats');
+      }
+      await ctx.sync();
+    });
+  }
+  async function borrarFilas(hoja, a, b) {
+    await Excel.run(async ctx => { ctx.workbook.worksheets.getItem(hoja).getRange(a + ':' + b).delete('Up'); await ctx.sync(); });
+  }
+
+  // Rehace contadores de oficio, totales, vacantes por día y etiquetas de la primera franja
+  async function reescribirFormulas(hoja) {
+    const sem = await leerSemana(hoja);
+    const c = [];
+    const fr = sem.franjasFilas;
+    if (!fr.length) return;
+    sem.dias.forEach(d => {
+      const conf = colL(d.b + 6), nom = colL(d.b + 3);
+      fr.forEach(f => {
+        c.push({ h: hoja, a: conf + f.h, v: f.filas.length ? '=COUNTA(' + conf + f.filas[0] + ':' + conf + ultimaFila(f) + ')' : 0 });
+      });
+      if (sem.fin && sem.fin <= RANGO_MAX) c.push({ h: hoja, a: conf + sem.fin, v: '=SUM(' + conf + fr[0].h + ':' + conf + (sem.fin - 1) + ')' });
+    });
+    // etiquetas Responsable/Profesional/Local en la cabecera de la primera franja del lunes
+    const lunes = sem.dias[0];
+    if (lunes.offNombre >= 3) fr.forEach((f, i) => ['Responsable', 'Profesional', 'Local/A2'].forEach((et, j) => {
+      const actual = t((sem.V[f.h - 1] || [])[lunes.b + j - 1]);
+      if (i === 0 && actual !== et) c.push({ h: hoja, a: colL(lunes.b + j) + f.h, v: et });
+      if (i > 0 && actual && ETIQUETAS.test(actual)) c.push({ h: hoja, a: colL(lunes.b + j) + f.h, v: '' });
+    }));
+    // vacantes por día (filas con =TEXT(...) bajo el total)
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(hoja);
+      const r = ws.getRange('A' + (sem.fin + 1) + ':AV' + (sem.fin + 15)); r.load('formulas'); await ctx.sync();
+      const filas = [];
+      r.formulas.forEach((row, i) => { const f = row[lunes.b + 3 - 1]; if (typeof f === 'string' && /^=TEXT\(/i.test(f)) filas.push(sem.fin + 1 + i); });
+      filas.forEach((fila, k) => {
+        const d = sem.dias[k]; if (!d) return;
+        const nom = colL(d.b + 3);
+        c.push({ h: hoja, a: colL(lunes.b + 4) + fila, v: '=COUNTIF(' + nom + fr[0].h + ':' + nom + (sem.fin - 1) + ',"Vacante")' });
+      });
+    });
+    await escribir(c);
+  }
+  const RANGO_MAX = 400;
+
+  // Formatos condicionales (C verde, NC amarillo, Vacante lila) y listas desplegables en todas las filas de plazas
+  async function aplicarFormatos(hoja) {
+    const sem = await leerSemana(hoja);
+    const fr = sem.franjasFilas;
+    if (!fr.length) return;
+    const ini = fr[0].h, fin = sem.fin - 1;
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(hoja);
+      sem.dias.forEach(d => {
+        const R = colL(d.b), N = colL(d.b + 3), C = colL(d.b + 6);
+        const bloque = ws.getRange(R + ini + ':' + C + fin);
+        try { bloque.conditionalFormats.clearAll(); } catch (e) { /* versión antigua */ }
+        const cuerpo = ws.getRange(N + ini + ':' + C + fin);
+        const add = (rango, formula, color) => {
+          const cf = rango.conditionalFormats.add('Custom');
+          cf.custom.rule.formula = formula;
+          cf.custom.format.fill.color = color;
+        };
+        add(ws.getRange(N + ini + ':' + N + fin), '=$' + N + ini + '="Vacante"', COLORES.VACANTE);
+        add(cuerpo, '=$' + C + ini + '="C"', COLORES.C);
+        add(cuerpo, '=$' + C + ini + '="NC"', COLORES.NC);
+        // desplegables solo en filas de plazas (no en las cabeceras de oficio)
+        const areas = col => fr.filter(f => f.filas.length).map(f => col + f.filas[0] + ':' + col + ultimaFila(f)).join(', ');
+        const lista = (col, src) => { try { const rg = ws.getRanges(areas(col)); rg.dataValidation.clear(); rg.dataValidation.rule = { list: { inCellDropDown: true, source: src } }; } catch (e) { /* sin soporte */ } };
+        lista(R, 'R'); lista(colL(d.b + 1), 'P,NP'); lista(colL(d.b + 2), 'L,A2'); lista(C, 'C,NC');
+      });
+      await ctx.sync();
+    });
+  }
+
+  // Elige la franja de un oficio para un día (o null si hay que crear una nueva)
+  function franjaPara(sem, k, area) {
+    const d = sem.dias[k], A = norm(area);
+    let i = d.franjas.findIndex(f => norm(f.nombre) === A);
+    if (i >= 0) return i;
+    const libreHoy = j => !d.franjas[j].plazas.some(p => p.pedida);
+    const nombresSemana = j => sem.dias.map(x => norm(x.franjas[j].nombre)).filter(Boolean);
+    // la franja que este oficio usa otros días de la semana, si hoy está libre
+    i = d.franjas.findIndex((f, j) => nombresSemana(j).indexOf(A) >= 0 && libreHoy(j));
+    if (i >= 0) return i;
+    if (esFijo(area)) return -1;
+    // una franja no fija libre hoy: primero las vacías toda la semana, luego las de oficios que hoy no se piden
+    const cand = d.franjas.map((f, j) => j).filter(j => libreHoy(j) && !nombresSemana(j).some(esFijo));
+    cand.sort((a, b) => (nombresSemana(a).length ? 1 : 0) - (nombresSemana(b).length ? 1 : 0) || d.franjas[b].plazas.length - d.franjas[a].plazas.length);
+    return cand.length ? cand[0] : -1;
+  }
+
+  /*
+   * Deja el oficio "area" con los responsables / profesionales / voluntarios pedidos en cada día.
+   * porDia: { k: { r, p, v, rNombres:[{nombre,ba,tel,tipo,loc}] } }  (k = 0 lunes … 5 sábado)
+   * Las personas ya puestas se respetan. Si faltan filas, se insertan al final de la franja;
+   * si el oficio no tiene franja, usa una libre ese día o crea una nueva (en orden alfabético o antes de los fijos).
+   */
+  async function colocar(hoja, area, porDia, opts) {
+    opts = opts || {};
+    area = t(area).toUpperCase();
+    let estructura = false;
+    for (let vuelta = 0; vuelta < 40; vuelta++) {
+      const sem = await leerSemana(hoja);
+      const c = [];
+      let cambio = null;
+      for (const kk of Object.keys(porDia)) {
+        const k = Number(kk), want = porDia[k], d = sem.dias[k];
+        const total = (want.r || 0) + (want.p || 0) + (want.v || 0);
+        let i = franjaPara(sem, k, area);
+        if (i < 0) {
+          if (!total) continue;
+          cambio = { tipo: 'nueva', n: Math.max(1, ...Object.values(porDia).map(w => (w.r || 0) + (w.p || 0) + (w.v || 0))) };
+          break;
+        }
+        const f = d.franjas[i];
+        const ocup = f.plazas.filter(p => p.pedida && !p.vacante);
+        const occ = { r: 0, p: 0, v: 0 }; ocup.forEach(p => occ[catDe(p)]++);
+        const rNom = (want.rNombres || []).filter(x => !ocup.some(p => norm(p.nombre) === norm(x.nombre)));
+        const vac = { r: Math.max(0, (want.r || 0) - occ.r), p: Math.max(0, (want.p || 0) - occ.p), v: Math.max(0, (want.v || 0) - occ.v) };
+        const necesarias = ocup.length + vac.r + vac.p + vac.v;
+        if (necesarias > f.plazas.length) { cambio = { tipo: 'crecer', i, n: necesarias - f.plazas.length }; break; }
+        // nombre del oficio en su celda
+        const celda = d.b + d.offNombre;
+        const nombreFinal = (total || ocup.length || esFijo(area)) ? area : '';   // los fijos se ven siempre
+        if (f.colNombre && f.colNombre !== celda) c.push({ h: hoja, a: dir(f.colNombre, f.h), v: '' });
+        c.push({ h: hoja, a: dir(celda, f.h), v: nombreFinal });
+        // plazas libres: R (con su nombre si viene de la semana anterior), P, voluntarios; el resto se libera
+        const libres = f.plazas.filter(p => !(p.pedida && !p.vacante));
+        let j = 0;
+        const poner = o => c.push(...celdasPlaza(sem, d, libres[j++], o));
+        for (let x = 0; x < vac.r; x++) {
+          const per = rNom[x];
+          poner(per ? { resp: 'R', tipo: per.tipo || 'P', loc: per.loc || '', nombre: per.nombre, ba: per.ba || '', tel: per.tel || '', conf: 'NC' }
+                    : { resp: 'R', tipo: 'P', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
+        }
+        for (let x = 0; x < vac.p; x++) poner({ resp: '', tipo: 'P', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
+        for (let x = 0; x < vac.v; x++) poner({ resp: '', tipo: 'NP', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
+        while (j < libres.length) poner(LIBERAR);
+      }
+      if (!cambio) {
+        await escribir(c);
+        if (estructura || opts.formatos) { await reescribirFormulas(hoja); await aplicarFormatos(hoja); }
+        return;
+      }
+      // cambio de estructura: se aplica y se vuelve a calcular todo
+      const fr = sem.franjasFilas;
+      const modeloCab = fr.length ? fr[fr.length - 1].h : 5;
+      const modeloPlaza = fr.find(f => f.filas.length) ? fr.find(f => f.filas.length).filas[0] : modeloCab + 1;
+      if (cambio.tipo === 'crecer') {
+        const f = fr[cambio.i];
+        await insertarFilas(hoja, ultimaFila(f) + 1, cambio.n, modeloCab, ultimaFila(f), false);
+      } else {
+        // posición: alfabética entre las no fijas, o antes del primer oficio fijo
+        const nombreDe = j => { const ns = sem.dias.map(x => x.franjas[j].nombre).filter(Boolean); return ns.length ? ns[0] : ''; };
+        const primFija = fr.findIndex((f, j) => esFijo(nombreDe(j)));
+        let antes = primFija >= 0 ? fr[primFija].h : sem.fin;
+        if (opts.alfabetico) {
+          const j = fr.findIndex((f, j) => !esFijo(nombreDe(j)) && nombreDe(j) && nombreDe(j).localeCompare(area, 'es') > 0);
+          if (j >= 0 && (primFija < 0 || j < primFija)) antes = fr[j].h;
+        }
+        await insertarFilas(hoja, antes, cambio.n + 1, modeloCab, modeloPlaza, true);
+        // la fila nueva de cabecera necesita su contador para reconocerse como franja
+        await escribir([{ h: hoja, a: colL(BLOQUES[0] + 6) + antes, v: 0 }]);
+        // reserva la franja nueva para este oficio en el primer día pedido
+        const k0 = Number(Object.keys(porDia).find(kk => { const w = porDia[kk]; return (w.r || 0) + (w.p || 0) + (w.v || 0); }));
+        const s2 = await leerSemana(hoja);
+        const d0 = s2.dias[k0];
+        await escribir([{ h: hoja, a: dir(d0.b + d0.offNombre, antes), v: area }]);
+      }
+      estructura = true;
+    }
+    throw new Error('No he podido colocar ' + area + '. Revisa la hoja.');
+  }
+
+  // Crea la pestaña "Plantilla" a partir de una semana: sin nombres y solo con Administración, Seguridad y Hogar
+  async function crearPlantilla(base) {
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(base);
+      const n = ws.copy('End');
+      n.name = HOJA_PLANTILLA;
+      await ctx.sync();
+    });
+    let sem = await leerSemana(HOJA_PLANTILLA);
+    let fr = sem.franjasFilas;
+    const nombreDe = j => { const ns = sem.dias.map(x => x.franjas[j].nombre).filter(Boolean); return ns.length ? ns[0] : ''; };
+    let fijas = FIJOS.map(F => fr.findIndex((f, j) => F.re.test(norm(nombreDe(j)))));
+    if (fijas.some(x => x < 0)) fijas = [fr.length - 3, fr.length - 2, fr.length - 1];
+    // borra de abajo arriba las franjas que no son fijas
+    for (let j = fr.length - 1; j >= 0; j--) if (fijas.indexOf(j) < 0) await borrarFilas(HOJA_PLANTILLA, fr[j].h, ultimaFila(fr[j]));
+    // ajusta el tamaño de las tres fijas (de abajo arriba)
+    for (let x = 2; x >= 0; x--) {
+      sem = await leerSemana(HOJA_PLANTILLA); fr = sem.franjasFilas;
+      const f = fr[x], quiero = FIJOS[x].filas, tiene = f.filas.length;
+      if (tiene < quiero) await insertarFilas(HOJA_PLANTILLA, ultimaFila(f) + 1, quiero - tiene, f.h, ultimaFila(f), false);
+      else if (tiene > quiero) await borrarFilas(HOJA_PLANTILLA, f.filas[quiero], ultimaFila(f));
+    }
+    sem = await leerSemana(HOJA_PLANTILLA); fr = sem.franjasFilas;
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(HOJA_PLANTILLA);
+      fr.forEach(f => { if (f.filas.length) ws.getRange('B' + f.filas[0] + ':AV' + ultimaFila(f)).clear('Contents'); });
+      await ctx.sync();
+    });
+    const c = [{ h: HOJA_PLANTILLA, a: 'X2', v: '' }, { h: HOJA_PLANTILLA, a: 'AH2', v: '' }];
+    sem.dias.forEach(d => fr.forEach((f, x) => {
+      const fx = d.franjas[x];
+      if (fx.colNombre && fx.colNombre !== d.b + d.offNombre) c.push({ h: HOJA_PLANTILLA, a: dir(fx.colNombre, f.h), v: '' });
+      c.push({ h: HOJA_PLANTILLA, a: dir(d.b + d.offNombre, f.h), v: FIJOS[x].nombre });
+    }));
+    await escribir(c);
+    await reescribirFormulas(HOJA_PLANTILLA);
+    await aplicarFormatos(HOJA_PLANTILLA);
   }
 
   /* ---------- Datos Vertical (se regenera sola) ---------- */
@@ -560,70 +804,60 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const x = buscar(L, id);
       if (!esVacante(x.p.nombre)) throw new Error('Ese hueco ya está ocupado por ' + x.p.nombre + '. Recarga.');
       if (ocupadoEseDia(x.d, persona.nombre)) throw new Error(persona.nombre + ' ya está asignado ese día.');
-      const o = { nombre: persona.nombre, ba: persona.ba || '', tel: persona.tel || '', conf: 'NC', resp: '' };
-      if (persona.local && !x.p.loc) o.loc = persona.local;
-      await escribir(celdasPlaza(x.sem, x.d, x.p, o));
+      await escribir(celdasPlaza(x.sem, x.d, x.p, datosPersona(persona, x.p)));
     }),
 
     mover: (id, fecha, area) => operar(async L => {
-      const x = buscar(L, id);
+      let x = buscar(L, id);
       if (esVacante(x.p.nombre)) throw new Error('Ese hueco está vacante.');
-      const dd = diaDe(L, fecha);
+      let dd = diaDe(L, fecha);
       if (!dd) throw new Error('Ese día no está en ninguna pestaña Semana.');
-      const fd = franjaDe(dd.d, area);
+      let fd = franjaDe(dd.d, area);
       if (!fd) throw new Error(area + ' no existe ese día.');
       if (dd.d === x.d && fd === x.f) throw new Error('Ya está en ese día y oficio.');
       if (dd.d !== x.d && ocupadoEseDia(dd.d, x.p.nombre)) throw new Error(x.p.nombre + ' ya está asignado ese día.');
-      let dest = fd.plazas.find(p => p.vacante), extra = {};
-      if (!dest) { dest = fd.plazas.find(p => !p.pedida); extra = { tipo: x.p.tipo || 'NP', loc: x.p.loc || '' }; }
-      if (!dest) throw new Error(area + ' está llena ese día y su franja no tiene más filas en el Excel.');
-      const c = celdasPlaza(dd.sem, dd.d, dest, Object.assign(extra, { nombre: x.p.nombre, ba: x.p.ba, tel: x.p.tel, conf: x.p.conf || 'NC', resp: '' }));
+      const cat = catDe(x.p) === 'r' ? 'p' : catDe(x.p);
+      const pers = { nombre: x.p.nombre, ba: x.p.ba, tel: x.p.tel, tipo: x.p.tipo, loc: x.p.loc, conf: x.p.conf || 'NC' };
+      let dest = fd.plazas.find(p => p.vacante && catDe(p) === cat) || fd.plazas.find(p => p.vacante);
+      if (!dest) {
+        // no hay vacante: se añade una plaza más en ese oficio (insertando fila si hace falta)
+        const cnt = cuenta(fd); cnt[cat]++;
+        await colocar(dd.sem.nombre, fd.nombre, { [dd.d.k]: cnt });
+        const L2 = await leer(); x = buscar(L2, id); dd = diaDe(L2, fecha); fd = franjaDe(dd.d, area);
+        dest = fd.plazas.find(p => p.vacante && catDe(p) === cat) || fd.plazas.find(p => p.vacante);
+      }
+      const c = celdasPlaza(dd.sem, dd.d, dest, { nombre: pers.nombre, ba: pers.ba, tel: pers.tel, tipo: pers.tipo || dest.tipo, loc: pers.loc, conf: pers.conf });
       c.push(...celdasPlaza(x.sem, x.d, x.p, VACIAR));
       await escribir(c);
     }),
 
-    anadirHueco: (fecha, area, tipo, loc) => operar(async L => {
+    anadirHueco: (fecha, area, tipo) => operar(async L => {
       const dd = diaDe(L, fecha), f = dd && franjaDe(dd.d, area);
       if (!f) throw new Error('No encuentro ' + area + ' ese día.');
-      const p = f.plazas.find(x => !x.pedida);
-      if (!p) throw new Error('La franja de ' + area + ' no tiene más filas en el Excel.');
-      await escribir(celdasPlaza(dd.sem, dd.d, p, { tipo: tipo || 'NP', loc: loc || 'L', nombre: 'Vacante', conf: 'NC', resp: '' }));
+      const cnt = cuenta(f); cnt[tipo === 'P' ? 'p' : 'v']++;
+      await colocar(dd.sem.nombre, f.nombre, { [dd.d.k]: cnt });
+      return { msg: 'Hueco añadido en ' + f.nombre };
     }),
 
     guardarNota: (id, texto) => operar(async L => { buscar(L, id); await appSet(L, { [id]: { notas: String(texto || '').slice(0, 500) } }); }),
 
-    fijarOficio: (fechas, area, n, tipo, loc) => operar(async L => {
-      area = t(area); n = Math.max(0, Number(n) || 0);
+    // cuantos = { r, p, v }  ·  todos a 0: ese día no se pide
+    fijarOficio: (fechas, area, cuantos) => operar(async L => {
+      area = t(area).toUpperCase();
       if (!area) throw new Error('Escribe el nombre del oficio.');
-      const c = [], avisos = [];
+      const q = { r: Math.max(0, Number(cuantos && cuantos.r) || 0), p: Math.max(0, Number(cuantos && cuantos.p) || 0), v: Math.max(0, Number(cuantos && cuantos.v) || 0) };
+      const porHoja = {}, avisos = [];
       fechas.forEach(fecha => {
         const dd = diaDe(L, fecha);
-        if (!dd) { avisos.push('el ' + fecha + ' no está en ninguna semana'); return; }
-        let f = franjaDe(dd.d, area);
-        if (!f) {
-          if (!n) return;
-          // franja libre (sin oficio ni plazas) con capacidad suficiente; la más pequeña que quepa
-          // franjas sin plazas pedidas ese día (vacías o con un oficio que ese día no se pide); primero las que no tienen nombre
-          const libres = dd.d.franjas.filter(x => !x.plazas.some(p => p.pedida)).sort((a, b) => (a.nombre ? 1 : 0) - (b.nombre ? 1 : 0) || a.plazas.length - b.plazas.length);
-          f = libres.find(x => x.plazas.length >= n) || libres.sort((a, b) => b.plazas.length - a.plazas.length)[0];
-          if (!f) { avisos.push('no queda ninguna franja libre el ' + corto(fecha)); return; }
-          if (f.colNombre && f.colNombre !== dd.d.b + dd.d.offNombre) c.push({ h: dd.sem.nombre, a: dir(f.colNombre, f.h), v: '' });
-          c.push({ h: dd.sem.nombre, a: dir(dd.d.b + dd.d.offNombre, f.h), v: area.toUpperCase() });
-          f = { h: f.h, plazas: f.plazas, colNombre: dd.d.b + dd.d.offNombre };
-        }
-        const ped = f.plazas.filter(p => p.pedida), ocup = ped.filter(p => !p.vacante);
-        let objetivo = Math.max(n, ocup.length);
-        if (objetivo > f.plazas.length) { avisos.push(area + ' solo admite ' + f.plazas.length + ' el ' + corto(fecha)); objetivo = f.plazas.length; }
-        if (ocup.length > n) avisos.push('hay ' + ocup.length + ' personas puestas el ' + corto(fecha));
-        if (objetivo > ped.length) {
-          f.plazas.filter(p => !p.pedida).slice(0, objetivo - ped.length).forEach(p => c.push(...celdasPlaza(dd.sem, dd.d, p, { tipo: tipo || (ped[0] && ped[0].tipo) || 'NP', loc: loc || (ped[0] && ped[0].loc) || 'L', nombre: 'Vacante', conf: 'NC' })));
-        } else if (objetivo < ped.length) {
-          ped.filter(p => p.vacante).slice(0, ped.length - objetivo).forEach(p => c.push(...celdasPlaza(dd.sem, dd.d, p, LIBERAR)));
-        }
-        if (n === 0 && !ocup.length) c.push({ h: dd.sem.nombre, a: dir(f.colNombre || dd.d.b + dd.d.offNombre, f.h), v: '' });
+        if (!dd) { avisos.push(corto(fecha) + ' no está en ninguna semana'); return; }
+        const f = franjaDe(dd.d, area);
+        if (f) { const ocup = f.plazas.filter(p => p.pedida && !p.vacante).length; if (ocup > q.r + q.p + q.v) avisos.push('el ' + corto(fecha) + ' ya hay ' + ocup + ' personas puestas; no se quitan'); }
+        (porHoja[dd.sem.nombre] = porHoja[dd.sem.nombre] || {})[dd.d.k] = q;
       });
-      await escribir(c);
-      return { msg: avisos.length ? 'Ojo: ' + avisos.join('; ') + '.' : (n ? area + ': ' + n + ' voluntarios' : area + ' no se pide ese día') };
+      const nuevo = !L.semanas.some(s => s.dias.some(d => franjaDe(d, area)));
+      for (const hoja of Object.keys(porHoja)) await colocar(hoja, area, porHoja[hoja], { alfabetico: nuevo });
+      const tot = q.r + q.p + q.v;
+      return { msg: avisos.length ? 'Hecho. Ojo: ' + avisos.join('; ') + '.' : (tot ? area + ': ' + q.r + ' R · ' + q.p + ' P · ' + q.v + ' voluntarios' : area + ' no se pide ese día') };
     }),
 
     renombrarOficio: (fechas, viejo, nuevo) => operar(async L => {
@@ -645,40 +879,51 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       if (!L.semanas.length) throw new Error('No hay ninguna pestaña Semana que copiar.');
       const dias = PATRONES[patron] || PATRONES['L-V'];
       const ult = L.semanas[L.semanas.length - 1];
-      const lunes = ult.dias[0].fecha || ult.dias.find(d => d.fecha).fecha;
-      const nuevoLunes = isoASerial(lunes) + 7;
+      const lunesIso = ult.dias[0].fecha || ult.dias.find(d => d.fecha).fecha;
+      const nuevoLunes = isoASerial(lunesIso) + 7 - (ult.dias[0].fecha ? 0 : 0);
       const n = ult.n + 1, nombre = 'Semana ' + n;
-      if (L.semanas.some(s => s.nombre === nombre)) throw new Error('Ya existe la pestaña ' + nombre + '.');
-      // plantilla de cada día: el propio día de la semana anterior o, si estaba vacío, el día con oficios más cercano antes
-      const conOficios = ult.dias.filter(d => d.franjas.some(f => f.nombre));
-      const c = [];
-      ult.dias.forEach(d => {
-        const usar = dias.indexOf(d.k) >= 0;
-        const fuente = !usar ? null : (d.franjas.some(f => f.nombre) ? d : (conOficios.filter(x => x.k < d.k).pop() || conOficios[0]));
-        d.franjas.forEach((f, fi) => {
-          const src = fuente ? fuente.franjas[fi] : null;
-          // nombre del oficio
-          const celdaNom = dir(d.b + d.offNombre, f.h);
-          if (f.colNombre && f.colNombre !== d.b + d.offNombre) c.push({ h: nombre, a: dir(f.colNombre, f.h), v: '' });
-          c.push({ h: nombre, a: celdaNom, v: src ? src.nombre : '' });
-          f.plazas.forEach((p, i) => {
-            const sp = src ? src.plazas[i] : null;
-            const esR = sp && sp.resp === 'R' && !esVacante(sp.nombre);
-            const o = sp && sp.pedida ? (esR ? { resp: 'R', tipo: sp.tipo, loc: sp.loc, nombre: sp.nombre, ba: sp.ba, tel: sp.tel, conf: 'NC' } : { resp: '', tipo: sp.tipo, loc: sp.loc, nombre: 'Vacante', ba: '', tel: '', conf: 'NC' }) : LIBERAR;
-            c.push(...celdasPlaza({ nombre }, d, p, o));
-          });
-        });
-      });
-      const fin = new Date(EPOCH + (nuevoLunes + dias[dias.length - 1]) * 86400000), ini = new Date(EPOCH + (nuevoLunes + dias[0]) * 86400000);
-      const f2 = d => ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '/' + d.getUTCFullYear();
-      c.push({ h: nombre, a: 'B4', v: nuevoLunes }, { h: nombre, a: 'X2', v: n }, { h: nombre, a: 'AH2', v: f2(ini) + ' - ' + f2(fin) });
+      if (L.hojas.indexOf(nombre) >= 0) throw new Error('Ya existe la pestaña ' + nombre + '.');
+      if (L.hojas.indexOf(HOJA_PLANTILLA) < 0) await crearPlantilla(L.semanas[0].nombre);
       await Excel.run(async ctx => {
-        const nueva = ctx.workbook.worksheets.getItem(ult.nombre).copy('After', ctx.workbook.worksheets.getItem(ult.nombre));
+        const nueva = ctx.workbook.worksheets.getItem(HOJA_PLANTILLA).copy('After', ctx.workbook.worksheets.getItem(ult.nombre));
         nueva.name = nombre;
+        try { nueva.visibility = 'Visible'; } catch (e) { /* */ }
         await ctx.sync();
       });
+      const ini = new Date(EPOCH + (nuevoLunes + dias[0]) * 86400000), fin = new Date(EPOCH + (nuevoLunes + dias[dias.length - 1]) * 86400000);
+      const f2 = d => d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + String(d.getUTCFullYear()).slice(-2);
+      const c = [{ h: nombre, a: 'B4', v: nuevoLunes }, { h: nombre, a: 'X2', v: n }, { h: nombre, a: 'AH2', v: 'del ' + f2(ini) + ' al ' + f2(fin) }];
+      if (ult.proyecto) c.push({ h: nombre, a: 'J2', v: ult.proyecto });
       await escribir(c);
-      return { msg: nombre + ' creada (' + f2(ini).slice(0, 5) + '–' + f2(fin).slice(0, 5) + ') con los oficios de la ' + ult.nombre + '. Se mantienen los responsables (R); el resto, vacante.' };
+      // oficios de la semana anterior, en su mismo orden, con sus responsables
+      const conOficios = ult.dias.filter(d => d.franjas.some(f => f.plazas.some(p => p.pedida)));
+      const fuente = k => (conOficios.find(d => d.k === k) || conOficios.filter(d => d.k < k).pop() || conOficios[0]);
+      const orden = [];
+      ult.franjasFilas.forEach((_, j) => ult.dias.forEach(d => { const nm = d.franjas[j].nombre; if (nm && d.franjas[j].plazas.some(p => p.pedida) && orden.indexOf(nm.toUpperCase()) < 0) orden.push(nm.toUpperCase()); }));
+      for (const area of orden) {
+        const porDia = {};
+        dias.forEach(k => {
+          const src = fuente(k); if (!src) return;
+          const f = franjaDe(src, area); if (!f) return;
+          const q = cuenta(f);
+          q.rNombres = f.plazas.filter(p => p.resp === 'R' && !esVacante(p.nombre)).map(p => ({ nombre: p.nombre, ba: p.ba, tel: p.tel, tipo: p.tipo, loc: p.loc }));
+          porDia[k] = q;
+        });
+        if (Object.keys(porDia).length) await colocar(nombre, area, porDia, { alfabetico: false });
+      }
+      // los días fuera del patrón quedan sin oficios (también sin los fijos)
+      const sem = await leerSemana(nombre);
+      const limpiar = [];
+      sem.dias.forEach(d => { if (dias.indexOf(d.k) < 0) d.franjas.forEach(f => { if (f.colNombre) limpiar.push({ h: nombre, a: dir(f.colNombre, f.h), v: '' }); }); });
+      await escribir(limpiar);
+      await reescribirFormulas(nombre);
+      await aplicarFormatos(nombre);
+      return { msg: nombre + ' creada (' + f2(ini) + ' al ' + f2(fin) + ') desde la Plantilla con los oficios de la ' + ult.nombre + '. Responsables (R) en su sitio; el resto, vacante.' };
+    }),
+
+    revisarFormatos: () => operar(async L => {
+      for (const s of L.semanas) { await reescribirFormulas(s.nombre); await aplicarFormatos(s.nombre); }
+      return { msg: 'Contadores y colores revisados en ' + L.semanas.length + ' semanas.' };
     }),
 
     guardarPatron: patron => operar(async L => {
@@ -746,22 +991,25 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         const info = p.disp.some(Boolean), hoy = p.disp[dw] || '';
         if (info && (!hoy || /^no\b/i.test(hoy))) return;
         vistos[norm(p.nombre)] = 1;
-        cand.push(Object.assign({}, p, { a: vino[norm(p.nombre)] || 0, v: veces[norm(p.nombre)] || 0, sinInfo: info ? 0 : 1, cy: esConyuge ? 0 : 1 }));
+        cand.push(Object.assign({}, p, { codigo: b.codigo, a: vino[norm(p.nombre)] || 0, v: veces[norm(p.nombre)] || 0, sinInfo: info ? 0 : 1, cy: esConyuge ? 0 : 1 }));
       }));
       if (!conSexo) throw new Error('Para autocompletar hace falta la columna "Sexo" (Hermano/Hermana o H/M) en las listas.');
       // orden: cónyuges de quien ya viene · con disponibilidad indicada · nunca han venido · menos veces asignados
       cand.sort((x, y) => x.cy - y.cy || x.sinInfo - y.sinInfo || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
       const elegidos = cand.filter(c => c.sexo === 'H').slice(0, nH).concat(cand.filter(c => c.sexo === 'M').slice(0, nM));
       if (!elegidos.length) throw new Error('No hay nadie disponible ese día que cumpla lo pedido.');
-      const huecos = f.plazas.filter(p => p.vacante).concat(f.plazas.filter(p => !p.pedida));
+      let x = { sem: dd.sem, d: dd.d, f };
+      let vacs = f.plazas.filter(p => p.vacante && catDe(p) === 'v');
+      if (vacs.length < elegidos.length) {
+        const cnt = cuenta(f); cnt.v += elegidos.length - vacs.length;
+        await colocar(dd.sem.nombre, f.nombre, { [dd.d.k]: cnt });
+        const L2 = await leer(); const d2 = diaDe(L2, fecha); const f2 = franjaDe(d2.d, area);
+        x = { sem: d2.sem, d: d2.d, f: f2 };
+        vacs = f2.plazas.filter(p => p.vacante && catDe(p) === 'v');
+      }
       const c = [];
       let puestos = 0;
-      elegidos.forEach((p, i) => {
-        const h = huecos[i]; if (!h) return;
-        const o = { nombre: p.nombre, ba: p.ba, tel: p.tel, conf: 'NC', resp: '' };
-        if (!h.pedida) { o.tipo = 'NP'; o.loc = p.local || 'L'; }
-        c.push(...celdasPlaza(dd.sem, dd.d, h, o)); puestos++;
-      });
+      elegidos.forEach((p, i) => { const h = vacs[i]; if (!h) return; c.push(...celdasPlaza(x.sem, x.d, h, datosPersona(Object.assign({ codigo: p.codigo }, p), h))); puestos++; });
       await escribir(c);
       const cH = elegidos.slice(0, puestos).filter(x => x.sexo === 'H').length, cM = puestos - cH;
       let msg = 'Añadidos ' + cH + (cH === 1 ? ' hermano' : ' hermanos') + ' y ' + cM + (cM === 1 ? ' hermana' : ' hermanas') + ' a ' + area + '.';
@@ -820,6 +1068,13 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     importarListas: () => Promise.reject(new Error('En Excel las listas se pegan directamente en las pestañas Profesionales, NoProfesionales y NoA2.')),
     guardarEnlaceLista: () => Promise.reject(new Error('En Excel las listas van en pestañas del propio libro.'))
   };
+  // Datos de la persona al ponerla en una plaza: P/NP según su lista, L/A2 según su BA (empieza por A = local)
+  function datosPersona(per, plaza) {
+    const ba = t(per.ba);
+    const loc = /^a/i.test(ba) ? 'L' : (/^\d/.test(ba) ? 'A2' : (per.local || plaza.loc || ''));
+    const tipo = per.codigo ? (per.codigo === 'P' ? 'P' : 'NP') : (per.tipo || plaza.tipo || 'NP');
+    return { nombre: per.nombre, ba, tel: t(per.tel), tipo, loc, conf: 'NC' };
+  }
   function campoLista(h) {
     const x = norm(h);
     if (!x) return null;
@@ -1139,7 +1394,7 @@ function vArea(f, a, desk) {
   const bg = x.color === 'var(--ok)' ? 'var(--ok-l)' : (x.color === 'var(--bad)' ? 'var(--bad-l)' : 'var(--warn-l)');
   const gente = x.asign.map(h => tarjetaPersona(h)).join('');
   const vacs = x.hs.filter(h => !h.nombre).map(h =>
-    '<div class="vac"><div style="display:flex;flex-direction:column;gap:2px"><b>Vacante</b><span class="note">Hueco ' + h.hueco + ' · pide ' + esc(h.tipoReq || '—') + ' ' + esc(h.localReq || '') + '</span></div>' +
+    '<div class="vac"><div style="display:flex;flex-direction:column;gap:2px"><b>Vacante</b><span class="note">' + (h.resp === 'R' ? 'Responsable · ' : (h.tipoReq === 'P' ? 'Profesional · ' : 'Voluntario · ')) + 'hueco ' + h.hueco + '</span></div>' +
     '<button class="btn warnb" onclick="ir({t:\'anadir\',fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + ',huecoId:\'' + esc(h.id) + '\'})">Asignar</button></div>').join('');
   return '<header class="bar2"><div class="r">' +
       (desk ? '' : '<button class="back" aria-label="Volver" onclick="atras()">' + ICON.back + '</button>') +
@@ -1312,15 +1567,14 @@ function quitar(id) {
 }
 function pedirHueco(f, a) {
   abrirHoja('<div class="grab"></div><h2>Añadir un hueco en ' + esc(a) + '</h2><span class="sub">' + esc(largo(f)) + '</span>' +
-    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">P · Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">NP · No profesional</button></div></div>' +
-    '<div class="stack"><span class="lab">PROCEDENCIA</span><div class="two"><button class="btn" id="lc-L" onclick="selLoc(\'L\')">L · Local</button><button class="btn" id="lc-A2" onclick="selLoc(\'A2\')">A2 · No local</button></div></div>' +
+    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">Voluntario</button></div></div>' +
     '<button class="btn pri" onclick="crearHueco(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Añadir hueco vacante</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
-  NH = { t: 'NP', l: 'A2' }; selTipo('NP'); selLoc('A2');
+  NH = { t: 'NP', l: '' }; selTipo('NP');
 }
 let NH = { t: 'NP', l: 'A2' };
 function selTipo(t) { NH.t = t; ['P','NP'].forEach(x => { const b = document.getElementById('tp-' + x); if (b) b.className = 'btn' + (x === t ? ' okb on' : ''); }); }
 function selLoc(l) { NH.l = l; ['L','A2'].forEach(x => { const b = document.getElementById('lc-' + x); if (b) b.className = 'btn' + (x === l ? ' okb on' : ''); }); }
-function crearHueco(f, a) { cerrarHoja(); llamar('anadirHueco', [f, a, NH.t, NH.l], 'Hueco añadido en ' + a).catch(()=>{}); }
+function crearHueco(f, a) { cerrarHoja(); llamar('anadirHueco', [f, a, NH.t]).catch(()=>{}); }
 
 /* ---------- v2: oficios, semanas, autocompletar, comentarios, ajustes ---------- */
 const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
@@ -1333,33 +1587,40 @@ function waEquipo(f, a) {
 }
 
 let ED = null;
+function cuentaArea(f, a) {
+  const o = { r: 0, p: 0, v: 0 };
+  huecosDe(f, a).forEach(h => { if (h.resp === 'R') o.r++; else if (h.tipoReq === 'P') o.p++; else o.v++; });
+  return o;
+}
+const filaNum = (id, lab, val) => '<div class="rowin"><label for="' + id + '">' + lab + '</label><input class="inp" id="' + id + '" type="number" inputmode="numeric" min="0" max="60" value="' + val + '"></div>';
 function editarOficio(f, a) {
-  const x = resumenArea(f, a);
-  ED = { f, a, sem: false };
+  const q = cuentaArea(f, a);
+  ED = { f, a, sem: false, q };
   abrirHoja(cab('Editar ' + esc(a)) + '<span class="sub">' + esc(largo(f)) + '</span>' +
     '<div class="stack"><span class="lab">NOMBRE DEL OFICIO</span><input class="inp" id="ed-n" value="' + esc(a) + '"></div>' +
-    '<div class="rowin"><label for="ed-c">Voluntarios necesarios</label><input class="inp" id="ed-c" type="number" inputmode="numeric" min="0" max="60" value="' + x.need + '"></div>' +
+    filaNum('ed-r', 'Responsables', q.r) + filaNum('ed-p', 'Profesionales', q.p) + filaNum('ed-v', 'Voluntarios', q.v) +
     '<div class="stack"><span class="lab">APLICAR A</span><div class="two"><button class="btn okb on" id="ed-d" onclick="edSem(false)">Solo este día</button><button class="btn" id="ed-s" onclick="edSem(true)">Toda la semana</button></div></div>' +
     '<button class="btn pri" onclick="guardarOficio()">Guardar</button>' +
     '<button class="btn badb" onclick="quitarOficio()">Este día no hace falta</button>');
 }
 function edSem(v) { ED.sem = v; document.getElementById('ed-d').className = 'btn' + (v ? '' : ' okb on'); document.getElementById('ed-s').className = 'btn' + (v ? ' okb on' : ''); }
 function guardarOficio() {
-  const e = ED, nombre = val('ed-n'), n = Number(val('ed-c'));
+  const e = ED, nombre = val('ed-n');
+  const q = { r: Number(val('ed-r')) || 0, p: Number(val('ed-p')) || 0, v: Number(val('ed-v')) || 0 };
   if (!nombre) { toast('Escribe el nombre del oficio.', true); return; }
   const fs = e.sem ? semanaFechas(e.f).filter(f => huecosDe(f, e.a).length) : [e.f];
-  const need = resumenArea(e.f, e.a).need;
+  const cambia = q.r !== e.q.r || q.p !== e.q.p || q.v !== e.q.v;
   cerrarHoja();
-  const sigue = () => { S.pila.forEach(p => { if (p.t === 'area' && p.area === e.a && fs.indexOf(p.fecha) >= 0) p.area = nombre; }); if (S.deskSel && S.deskSel.area === e.a) S.deskSel.area = nombre; };
+  const sigue = () => { S.pila.forEach(p => { if (p.t === 'area' && p.area === e.a && fs.indexOf(p.fecha) >= 0) p.area = nombre.toUpperCase(); }); if (S.deskSel && S.deskSel.area === e.a) S.deskSel.area = nombre.toUpperCase(); };
   let pr = Promise.resolve();
-  if (nombre !== e.a) pr = pr.then(() => llamar('renombrarOficio', [fs, e.a, nombre])).then(sigue);
-  if (n !== need || e.sem) pr = pr.then(() => llamar('fijarOficio', [fs, nombre, n, '', '']));
+  if (norm(nombre) !== norm(e.a)) pr = pr.then(() => llamar('renombrarOficio', [fs, e.a, nombre])).then(sigue);
+  if (cambia || e.sem) pr = pr.then(() => llamar('fijarOficio', [fs, norm(nombre) !== norm(e.a) ? nombre.toUpperCase() : e.a, q]));
   pr.then(() => pintar()).catch(() => {});
 }
 function quitarOficio() {
   const e = ED; cerrarHoja();
   if (resumenArea(e.f, e.a).asign.length) { toast('Hay personas puestas en ' + e.a + '. Quítalas o muévelas antes.', true); return; }
-  llamar('fijarOficio', [[e.f], e.a, 0, '', '']).then(() => { S.pila = S.pila.filter(p => !(p.t === 'area' && p.area === e.a && p.fecha === e.f)); S.deskSel = null; pintar(); }).catch(() => {});
+  llamar('fijarOficio', [[e.f], e.a, { r: 0, p: 0, v: 0 }]).then(() => { S.pila = S.pila.filter(p => !(p.t === 'area' && p.area === e.a && p.fecha === e.f)); S.deskSel = null; pintar(); }).catch(() => {});
 }
 
 let NO = null;
@@ -1368,19 +1629,19 @@ function nuevoOficio(f, a) {
   const fs = semanaFechas(f);
   abrirHoja(cab(a ? 'Pedir ' + esc(a) : 'Añadir oficio') +
     '<div class="stack"><span class="lab">OFICIO</span><input class="inp" id="no-n" list="no-l" placeholder="Nombre del oficio" value="' + esc(a || '') + '"><datalist id="no-l">' + todasAreas().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div>' +
-    '<div class="rowin"><label for="no-c">Voluntarios necesarios</label><input class="inp" id="no-c" type="number" inputmode="numeric" min="1" max="60" value="2"></div>' +
-    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">P · Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">NP · No profesional</button></div></div>' +
+    filaNum('no-r', 'Responsables', 1) + filaNum('no-p', 'Profesionales', 0) + filaNum('no-v', 'Voluntarios', 2) +
     '<div class="stack"><span class="lab">DÍAS</span><div style="display:flex;gap:6px;flex-wrap:wrap">' + fs.map(x => '<button class="optday ' + (x === f ? 'on' : '') + '" id="no-d-' + x + '" onclick="noDia(\'' + x + '\')">' + DOW[fD(x).getDay()] + ' ' + fD(x).getDate() + '</button>').join('') + '</div></div>' +
+    '<span class="sub">El oficio ocupa la misma fila todos los días de la semana. Si no caben, se añaden filas al final de su sección.</span>' +
     '<button class="btn pri" onclick="crearOficio()">Añadir oficio</button>');
-  NH = { t: 'NP', l: 'A2' }; selTipo('NP');
 }
 function noDia(f) { const i = NO.dias.indexOf(f); if (i >= 0) NO.dias.splice(i, 1); else NO.dias.push(f); document.getElementById('no-d-' + f).className = 'optday' + (i >= 0 ? '' : ' on'); }
 function crearOficio() {
-  const nombre = val('no-n'), n = Number(val('no-c'));
-  if (!nombre || !n || !NO.dias.length) { toast('Indica oficio, número y al menos un día.', true); return; }
-  const ex = todasAreas().find(x => norm(x) === norm(nombre)) || nombre;
+  const nombre = val('no-n');
+  const q = { r: Number(val('no-r')) || 0, p: Number(val('no-p')) || 0, v: Number(val('no-v')) || 0 };
+  if (!nombre || !(q.r + q.p + q.v) || !NO.dias.length) { toast('Indica oficio, cuántas personas y al menos un día.', true); return; }
+  const ex = todasAreas().find(x => norm(x) === norm(nombre)) || nombre.toUpperCase();
   const dias = NO.dias.slice().sort(); cerrarHoja();
-  llamar('fijarOficio', [dias, ex, n, NH.t, 'A2']).catch(() => {});
+  llamar('fijarOficio', [dias, ex, q]).catch(() => {});
 }
 
 function nuevaSemana() {
@@ -1428,6 +1689,7 @@ function abrirAjustes() {
   abrirHoja(cab('Listas y ajustes') +
     '<span class="sub">Importa la lista de voluntarios de cada tipo desde su archivo (Excel o CSV). Lee las columnas Nombre y apellidos, Teléfono, BA, Correo, Edad, Hermano/a (H o M), Pareja (BA o nombre del cónyuge), Local/A2 y la disponibilidad de lunes a sábado (día entero, medio día, mañanas, tardes). Añade a los nuevos y actualiza a los que ya están (por BA o nombre); no borra a nadie. Puedes repetir la importación cada vez que la lista cambie.</span>' +
     fila('P', 'PROFESIONALES') + fila('NP', 'NO PROFESIONALES / LOCALES') + fila('NOA2', 'NO A2') +
+    '<button class="btn" onclick="cerrarHoja();llamar(\'revisarFormatos\',[]).catch(()=>{})">Revisar contadores y colores de todas las semanas</button>' +
     '<div class="stack"><span class="lab">DÍAS POR DEFECTO DE LAS SEMANAS NUEVAS</span><div style="display:flex;gap:6px">' + pb('L-V') + pb('L-S') + pb('M-S') + '</div></div>');
 }
 let XLSXP = null;
@@ -1491,7 +1753,7 @@ function ctxAnadir() { return S.pila[S.pila.length - 1]; }
 function asignarP(tab, key) {
   const ctx = ctxAnadir();
   const p = S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key);
-  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
+  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.local, codigo: S.data.bolsas[tab].codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
   const v = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre && (!ctx.huecoId || h.id === ctx.huecoId)) || huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
   if (v) { hacer(v.id).catch(()=>{}); return; }
   // Sin vacante: se crea un hueco y se ocupa
