@@ -236,7 +236,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     { hoja: 'NoA2', codigo: 'NOA2', titulo: 'NO A2' }
   ];
   const CAB_BOLSA = ['ID', 'Nombre', 'BA', 'Telefono', 'Email', 'LocalA2', 'Edad', 'Sexo',
-    'DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'Comentario'];
+    'DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Comentario'];
+  const PREF_ID = { P: 'P-', NP: 'NP-', NOA2: 'NA2-' };
   const DISP = ['DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
   const PATRONES = { 'L-V': [0, 1, 2, 3, 4], 'L-S': [0, 1, 2, 3, 4, 5], 'M-S': [1, 2, 3, 4, 5] }; // índice de bloque
   const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -257,7 +258,13 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   function isoASerial(iso) { const p = iso.split('-').map(Number); return Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - EPOCH) / 86400000); }
   const diaSemana = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
   const esVacante = n => !t(n) || norm(n) === 'vacante';
-  const sexo = v => { const x = norm(v); return !x ? '' : (x[0] === 'h' || x[0] === 'v') ? 'H' : (x[0] === 'm' || x[0] === 'f') ? 'M' : ''; };
+  const sexo = v => {
+    const x = norm(v);
+    if (!x) return '';
+    if (/^(hermana|hna|mujer|m$|f$|fem)/.test(x)) return 'M';
+    if (/^(hermano|hno|hombre|h$|v$|var|mas)/.test(x)) return 'H';
+    return x[0] === 'm' || x[0] === 'f' ? 'M' : x[0] === 'h' || x[0] === 'v' ? 'H' : '';
+  };
   function ahora() { const d = new Date(); const p = x => ('0' + x).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
 
   /* ---------- lectura del libro ---------- */
@@ -645,7 +652,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           c.push({ h: nombre, a: celdaNom, v: src ? src.nombre : '' });
           f.plazas.forEach((p, i) => {
             const sp = src ? src.plazas[i] : null;
-            const o = sp && sp.pedida ? { resp: '', tipo: sp.tipo, loc: sp.loc, nombre: 'Vacante', ba: '', tel: '', conf: 'NC' } : LIBERAR;
+            const esR = sp && sp.resp === 'R' && !esVacante(sp.nombre);
+            const o = sp && sp.pedida ? (esR ? { resp: 'R', tipo: sp.tipo, loc: sp.loc, nombre: sp.nombre, ba: sp.ba, tel: sp.tel, conf: 'NC' } : { resp: '', tipo: sp.tipo, loc: sp.loc, nombre: 'Vacante', ba: '', tel: '', conf: 'NC' }) : LIBERAR;
             c.push(...celdasPlaza({ nombre }, d, p, o));
           });
         });
@@ -659,7 +667,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         await ctx.sync();
       });
       await escribir(c);
-      return { msg: nombre + ' creada (' + f2(ini).slice(0, 5) + '–' + f2(fin).slice(0, 5) + ') con los oficios de la ' + ult.nombre + ', sin voluntarios.' };
+      return { msg: nombre + ' creada (' + f2(ini).slice(0, 5) + '–' + f2(fin).slice(0, 5) + ') con los oficios de la ' + ult.nombre + '. Se mantienen los responsables (R); el resto, vacante.' };
     }),
 
     guardarPatron: patron => operar(async L => {
@@ -708,19 +716,30 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         if ((L.app.filas[idDe(sem, d, p)] || {}).asis === 'Asistió') vino[k] = (vino[k] || 0) + 1;
       }))));
       const dw = diaSemana(fecha);
-      const bolsas = leerBolsas(L).filter(b => b.codigo !== 'P');
+      const todas = leerBolsas(L);
+      // cónyuges de quien ya está ese día (aunque sean profesionales o repitan): van primero
+      const conyuge = {};
+      todas.forEach(b => b.gente.forEach(p => {
+        if (p.parejaNombre && ocupadoEseDia(dd.d, p.nombre)) conyuge[norm(p.parejaNombre)] = 1;
+      }));
       const cand = [];
       let conSexo = 0;
-      bolsas.forEach(b => b.gente.forEach(p => {
+      const vistos = {};
+      todas.forEach(b => b.gente.forEach(p => {
         if (p.sexo) conSexo++;
+        if (vistos[norm(p.nombre)]) return;
+        const esConyuge = !!conyuge[norm(p.nombre)];
+        if (b.codigo === 'P' && !esConyuge) return;   // profesionales: solo si acompañan a su cónyuge
         if (ocupadoEseDia(dd.d, p.nombre)) return;
         if (norm(p.disponible) === 'no') return;
         const info = p.disp.some(Boolean), hoy = p.disp[dw] || '';
         if (info && (!hoy || /^no\b/i.test(hoy))) return;
-        cand.push(Object.assign({}, p, { a: vino[norm(p.nombre)] || 0, v: veces[norm(p.nombre)] || 0, sinInfo: info ? 0 : 1 }));
+        vistos[norm(p.nombre)] = 1;
+        cand.push(Object.assign({}, p, { a: vino[norm(p.nombre)] || 0, v: veces[norm(p.nombre)] || 0, sinInfo: info ? 0 : 1, cy: esConyuge ? 0 : 1 }));
       }));
-      if (!conSexo) throw new Error('Para autocompletar hace falta la columna "Sexo" (H o M) en las pestañas de listas.');
-      cand.sort((x, y) => x.sinInfo - y.sinInfo || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
+      if (!conSexo) throw new Error('Para autocompletar hace falta la columna "Sexo" (Hermano/Hermana o H/M) en las listas.');
+      // orden: cónyuges de quien ya viene · con disponibilidad indicada · nunca han venido · menos veces asignados
+      cand.sort((x, y) => x.cy - y.cy || x.sinInfo - y.sinInfo || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
       const elegidos = cand.filter(c => c.sexo === 'H').slice(0, nH).concat(cand.filter(c => c.sexo === 'M').slice(0, nM));
       if (!elegidos.length) throw new Error('No hay nadie disponible ese día que cumpla lo pedido.');
       const huecos = f.plazas.filter(p => p.vacante).concat(f.plazas.filter(p => !p.pedida));
@@ -734,15 +753,79 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       });
       await escribir(c);
       const cH = elegidos.slice(0, puestos).filter(x => x.sexo === 'H').length, cM = puestos - cH;
-      let msg = 'Añadidos ' + cH + (cH === 1 ? ' hombre' : ' hombres') + ' y ' + cM + (cM === 1 ? ' mujer' : ' mujeres') + ' a ' + area + '.';
+      let msg = 'Añadidos ' + cH + (cH === 1 ? ' hermano' : ' hermanos') + ' y ' + cM + (cM === 1 ? ' hermana' : ' hermanas') + ' a ' + area + '.';
       if (puestos < elegidos.length) msg += ' La franja del Excel no tiene más filas.';
       else if (cH < nH || cM < nM) msg += ' No había más disponibles.';
       return { msg };
     }),
 
+    importarLista: (codigo, filas) => operar(async L => {
+      const b = BOLSAS.find(x => x.codigo === codigo);
+      if (!b) throw new Error('Lista desconocida.');
+      const h0 = filas.findIndex((r, i) => i < 15 && r.some(c => campoLista(c) === 'Nombre'));
+      if (h0 < 0) throw new Error('El archivo no tiene una columna «Nombre y apellidos».');
+      const mapa = filas[h0].map(campoLista);
+      const cur = L.otras[b.hoja];
+      const cab = cur && cur.values.length ? cur.values[0].map(x => t(x)) : [];
+      CAB_BOLSA.forEach(k => { if (cab.findIndex(c => norm(c) === norm(k)) < 0) cab.push(k); });
+      const ix = k => cab.findIndex(c => norm(c) === norm(k));
+      const filasHoja = cur && cur.values.length > 1 ? cur.values.slice(1).filter(r => r.some(x => t(x))).map(r => cab.map((_, i) => r[i] === undefined ? '' : r[i])) : [];
+      let maxId = 0;
+      filasHoja.forEach(r => { const m = t(r[ix('ID')]).match(/(\d+)$/); if (m) maxId = Math.max(maxId, Number(m[1])); });
+      let nuevos = 0, act = 0;
+      for (let i = h0 + 1; i < filas.length; i++) {
+        const o = {};
+        mapa.forEach((k, c) => { if (k) o[k] = k === 'Sexo' ? sexo(filas[i][c]) : t(filas[i][c]); });
+        if (!o.Nombre) continue;
+        let r = filasHoja.find(x => o.BA && t(x[ix('BA')]) === o.BA) || filasHoja.find(x => norm(x[ix('Nombre')]) === norm(o.Nombre));
+        if (r) {
+          let toca = false;
+          Object.keys(o).forEach(k => {
+            const j = ix(k); if (j < 0 || k === 'Nombre') return;
+            if (DISP.indexOf(k) < 0 && !o[k]) return;                       // no borra datos con celdas vacías
+            if (k === 'Comentario' && t(r[j])) return;                        // respeta el comentario puesto en el panel
+            if (t(r[j]) !== o[k]) { r[j] = o[k]; toca = true; }
+          });
+          if (toca) act++;
+        } else {
+          r = cab.map(() => '');
+          Object.keys(o).forEach(k => { const j = ix(k); if (j >= 0) r[j] = o[k]; });
+          r[ix('ID')] = PREF_ID[codigo] + String(++maxId).padStart(3, '0');
+          filasHoja.push(r); nuevos++;
+        }
+      }
+      await Excel.run(async ctx => {
+        let ws = ctx.workbook.worksheets.getItemOrNullObject(b.hoja);
+        await ctx.sync();
+        if (ws.isNullObject) ws = ctx.workbook.worksheets.add(b.hoja);
+        const fin = colL(cab.length);
+        ws.getRange('A1:' + fin + (filasHoja.length + 1)).values = [cab].concat(filasHoja.map(r => r.map(x => x === null ? '' : String(x))));
+        ws.getRange('A1:' + fin + '1').format.font.bold = true;
+        await ctx.sync();
+      });
+      return { msg: b.titulo + ': ' + nuevos + ' nuevos, ' + act + ' actualizados. No se ha borrado a nadie.' };
+    }),
+
     importarListas: () => Promise.reject(new Error('En Excel las listas se pegan directamente en las pestañas Profesionales, NoProfesionales y NoA2.')),
     guardarEnlaceLista: () => Promise.reject(new Error('En Excel las listas van en pestañas del propio libro.'))
   };
+  function campoLista(h) {
+    const x = norm(h);
+    if (!x) return null;
+    const dias = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+    const d = dias.findIndex(n => x.indexOf(n) >= 0);
+    if (d >= 0 && (/dispon/.test(x) || dias.indexOf(x) >= 0)) return DISP[d];
+    if (/pareja|conyuge|esposa|esposo|marido/.test(x)) return 'ParejaNombre';
+    if (/nombre/.test(x)) return 'Nombre';
+    if (/tel|movil/.test(x)) return 'Telefono';
+    if (/\bba\b|builder/.test(x)) return 'BA';
+    if (/correo|mail/.test(x)) return 'Email';
+    if (/edad/.test(x)) return 'Edad';
+    if (/sexo|genero|hermano|hermana/.test(x)) return 'Sexo';
+    if (/local|a2/.test(x)) return 'LocalA2';
+    if (/coment|observ|nota/.test(x)) return 'Comentario';
+    return null;
+  }
   function ocupadoEseDia(d, nombre) { return d.franjas.some(f => f.plazas.some(p => !esVacante(p.nombre) && norm(p.nombre) === norm(nombre))); }
   function corto(iso) { const p = iso.split('-'); return Number(p[2]) + ' ' + MESES[Number(p[1]) - 1]; }
 
@@ -1135,6 +1218,7 @@ function vFicha(id, desk) {
                         : '<button class="btn" onclick="llamar(\'marcarConfirmado\',[\'' + esc(h.id) + '\',\'NC\'])">Pasar a sin confirmar</button>') +
         '<button class="btn badb ' + (h.asis === 'No vino' ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[\'' + esc(h.id) + '\',\'No vino\'])">' + (h.asis === 'No vino' ? 'Marcado: no vino (pulsa para quitar)' : 'Marcar no asistencia') + '</button>' +
         (h.resp !== 'R' ? '<button class="btn" onclick="llamar(\'hacerResponsable\',[\'' + esc(h.id) + '\'],\'Ahora es responsable de ' + esc(h.area.replace(/'/g,'')) + '\')">Hacer responsable del área</button>' : '') +
+        '<button class="btn" onclick="sustituir(\'' + esc(h.id) + '\')">Sustituir por otro voluntario</button>' +
         '<button class="btn link" onclick="confirmarQuitar(\'' + esc(h.id) + '\')">Quitar de este día</button>' +
       '</div>' +
     '</section>';
@@ -1190,6 +1274,21 @@ function confirmarQuitar(id) {
     '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + '. El hueco queda vacante; no se borra ninguna fila.</p>' +
     '<button class="btn badb on" onclick="cerrarHoja();quitar(\'' + esc(id) + '\')">Quitar de este día</button>' +
     '<button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function sustituir(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  abrirHoja('<div class="grab"></div><h2>¿Sustituir a ' + esc(h.nombre) + '?</h2>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + ' y eliges a quién poner en su lugar.</p>' +
+    '<button class="btn pri" onclick="cerrarHoja();sustituirOk(\'' + esc(id) + '\')">Elegir sustituto</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function sustituirOk(id) {
+  const h = S.data.huecos.find(x => x.id === id);
+  const ctx = { t: 'anadir', fecha: h.fecha, area: h.area, huecoId: id };
+  llamar('quitarDelDia', [id], h.nombre + ' quitado. Elige sustituto.').then(() => {
+    S.pila = S.pila.filter(p => !(p.t === 'ficha' && p.id === id));
+    if (!S.pila.length || S.pila[S.pila.length - 1].t !== 'area') S.pila.push({ t: 'area', fecha: h.fecha, area: h.area });
+    S.pila.push(ctx); S.q = ''; pintar();
+  }).catch(() => {});
 }
 function quitar(id) {
   const h = S.data.huecos.find(x => x.id === id);
@@ -1288,12 +1387,12 @@ function crearSemanaOk(p) {
 function autoDlg(f, a) {
   const x = resumenArea(f, a);
   abrirHoja(cab('Autocompletar ' + esc(a)) +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán huecos') + '. Elige entre No profesionales y NO A2 disponibles ese día, primero quien menos veces ha venido.</p>' +
-    '<div class="rowin"><label for="au-h">Hombres</label><input class="inp" id="au-h" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
-    '<div class="rowin"><label for="au-m">Mujeres</label><input class="inp" id="au-m" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán huecos') + '. Elige voluntarios disponibles ese día (total o parcial): primero el cónyuge de quien ya viene, después quien nunca ha venido y luego de menos a más veces. Nunca repite a alguien ese día.</p>' +
+    '<div class="rowin"><label for="au-h">Hermanos</label><input class="inp" id="au-h" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
+    '<div class="rowin"><label for="au-m">Hermanas</label><input class="inp" id="au-m" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
     '<button class="btn pri" onclick="autoOk(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Autocompletar</button>');
 }
-function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')); if (!h && !m) { toast('Indica cuántos hombres y cuántas mujeres.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m]).catch(() => {}); }
+function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')); if (!h && !m) { toast('Indica cuántos hermanos y cuántas hermanas.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m]).catch(() => {}); }
 
 function comentarioDlg(id) {
   const h = S.data.huecos.find(x => x.id === id), bp = bolsaDe(h.nombre);
@@ -1313,13 +1412,31 @@ function notaOk(id) { const t = val('nt-t'); cerrarHoja(); llamar('guardarNota',
 function abrirAjustes() {
   const c = S.data.config, L = c.listas || {};
   const pb = p => '<button class="optday ' + (c.patron === p ? 'on' : '') + '" onclick="cerrarHoja();llamar(\'guardarPatron\',[\'' + p + '\']).catch(()=>{})">' + p + '</button>';
-  const est = (k, t) => '<div class="kv"><span>' + t + '</span><span style="color:' + (L[k] ? 'var(--ok)' : 'var(--muted2)') + '">' + (L[k] ? 'pestaña creada' : 'sin pestaña') + '</span></div>';
+  const fila = (k, t) => '<div class="stack"><span class="lab">' + t + ' · ' + (L[k] ? '<span style="color:var(--ok)">pestaña creada</span>' : 'sin pestaña') + '</span>' +
+    '<label class="btn" style="cursor:pointer">Importar archivo (.xlsx o .csv)<input type="file" accept=".xlsx,.xls,.csv" class="sr" onchange="importarArchivo(\'' + k + '\', this)"></label></div>';
   abrirHoja(cab('Listas y ajustes') +
-    '<span class="sub">Las listas de voluntarios de este proyecto van en pestañas del propio Excel: Profesionales, NoProfesionales y NoA2. Columnas: Nombre, BA, Telefono, Email, LocalA2, Edad, Sexo (H/M), DispLunes…DispSabado y Comentario. Pega en ellas tus listas; el panel las lee al recargar.</span>' +
-    '<div class="panel">' + est('P', 'Profesionales') + est('NP', 'No profesionales') + est('NOA2', 'NO A2') + '</div>' +
-    (L.P && L.NP && L.NOA2 ? '' : '<button class="btn pri" onclick="cerrarHoja();llamar(\'crearListas\',[]).catch(()=>{})">Crear las pestañas que faltan</button>') +
-    '<span class="sub">Mientras no haya listas, el panel ofrece a las personas que ya aparecen en las semanas.</span>' +
+    '<span class="sub">Importa la lista de voluntarios de cada tipo desde su archivo (Excel o CSV). Lee las columnas Nombre y apellidos, Teléfono, BA, Correo, Edad, Sexo (Hermano/Hermana), Pareja o cónyuge, Local/A2 y la disponibilidad de lunes a sábado (día entero, medio día, mañanas, tardes). Añade a los nuevos y actualiza a los que ya están (por BA o nombre); no borra a nadie. Puedes repetir la importación cada vez que la lista cambie.</span>' +
+    fila('P', 'PROFESIONALES') + fila('NP', 'NO PROFESIONALES / LOCALES') + fila('NOA2', 'NO A2') +
     '<div class="stack"><span class="lab">DÍAS POR DEFECTO DE LAS SEMANAS NUEVAS</span><div style="display:flex;gap:6px">' + pb('L-V') + pb('L-S') + pb('M-S') + '</div></div>');
+}
+let XLSXP = null;
+function cargarSheetJS() {
+  if (window.XLSX) return Promise.resolve();
+  if (XLSXP) return XLSXP;
+  XLSXP = new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el lector de Excel.')); document.head.appendChild(s); });
+  return XLSXP;
+}
+function importarArchivo(cod, input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  cerrarHoja();
+  S.guardando = true; pintarOverlay();
+  cargarSheetJS().then(() => f.arrayBuffer()).then(buf => {
+    const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+    return llamar('importarLista', [cod, filas]);
+  }).catch(e => { S.guardando = false; pintarOverlay(); toast(e.message || String(e), true); });
 }
 function listaOk(cod) { const u = val('ls-' + cod); cerrarHoja(); llamar('guardarEnlaceLista', [cod, u]).catch(() => {}); }
 
