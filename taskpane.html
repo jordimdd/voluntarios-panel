@@ -1018,7 +1018,7 @@ function vHoy() {
     '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
     '<div class="list">' + areas +
       '<button class="btn" onclick="nuevoOficio(\'' + f + '\')">+ Añadir oficio</button>' +
-      (esUltimaSemana() ? '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>' : '') +
+      '<button class="btn" onclick="nuevaSemana()">+ Crear semana nueva (L-V, L-S o M-S)</button>' +
     '</div></div>' + tabbar();
 }
 
@@ -1035,7 +1035,8 @@ function vSemanaMovil() {
       '<span class="chip ' + (r.vac ? 'c-warn' : 'c-ok') + '">' + (r.vac ? r.vac + ' vacantes' : 'Completo') + '</span></div>' +
       '<div class="stack">' + filas + '</div><span class="note">T. Voluntarios: ' + r.comida + '</span></div>';
   }).join('');
-  return cabeceraHoy('Semana ' + w.n, 'semana') + '<div class="scroll"><div class="list" style="padding-top:14px">' + bloques + '</div></div>' + tabbar();
+  const btnNueva = '<button class="btn" onclick="nuevaSemana()">+ Crear semana nueva (L-V, L-S o M-S)</button>';
+  return cabeceraHoy('Semana ' + w.n, 'semana') + '<div class="scroll"><div class="list" style="padding-top:14px">' + bloques + btnNueva + '</div></div>' + tabbar();
 }
 
 /* ---------- 2. Área del día ---------- */
@@ -1275,7 +1276,7 @@ function crearOficio() {
 function nuevaSemana() {
   const ws = semanas(), u = ws[ws.length - 1];
   const op = (p, t) => '<button class="opt" onclick="crearSemanaOk(\'' + p + '\')"><span style="font-weight:600">' + t + '</span><span class="note">' + p + '</span></button>';
-  abrirHoja(cab('Crear la semana siguiente') +
+  abrirHoja(cab('Crear semana nueva') +
     '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia los oficios de la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + '), sin voluntarios. ¿Qué días tendrá?</p>' +
     '<div class="stack">' + op('L-V', 'De lunes a viernes') + op('L-S', 'De lunes a sábado') + op('M-S', 'De martes a sábado') + '</div>');
 }
