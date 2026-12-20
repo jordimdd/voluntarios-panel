@@ -1689,6 +1689,7 @@ function abrirAjustes() {
   abrirHoja(cab('Listas y ajustes') +
     '<span class="sub">Importa la lista de voluntarios de cada tipo desde su archivo (Excel o CSV). Lee las columnas Nombre y apellidos, Teléfono, BA, Correo, Edad, Hermano/a (H o M), Pareja (BA o nombre del cónyuge), Local/A2 y la disponibilidad de lunes a sábado (día entero, medio día, mañanas, tardes). Añade a los nuevos y actualiza a los que ya están (por BA o nombre); no borra a nadie. Puedes repetir la importación cada vez que la lista cambie.</span>' +
     fila('P', 'PROFESIONALES') + fila('NP', 'NO PROFESIONALES / LOCALES') + fila('NOA2', 'NO A2') +
+    '<div class="stack"><span class="lab">TAMAÑO DEL PANEL</span><div style="display:flex;gap:8px;align-items:center"><button class="btn" style="flex:1" onclick="ponerZoom(leerZoom()-0.1)">A− Más pequeño</button><b id="zoom-v" style="min-width:48px;text-align:center">' + Math.round(leerZoom() * 100) + '%</b><button class="btn" style="flex:1" onclick="ponerZoom(leerZoom()+0.1)">A+ Más grande</button></div><span class="sub">Útil en el iPad, donde el panel no se puede ensanchar. Se recuerda en este dispositivo.</span></div>' +
     '<button class="btn" onclick="cerrarHoja();llamar(\'revisarFormatos\',[]).catch(()=>{})">Revisar contadores y colores de todas las semanas</button>' +
     '<div class="stack"><span class="lab">DÍAS POR DEFECTO DE LAS SEMANAS NUEVAS</span><div style="display:flex;gap:6px">' + pb('L-V') + pb('L-S') + pb('M-S') + '</div></div>');
 }
@@ -1902,6 +1903,15 @@ function pintarDesk() {
 function deskPick(f, a) { S.fecha = f; S.deskSel = { fecha: f, area: a }; S.pila = []; pintar(); }
 
 window.addEventListener('resize', () => { if (S.data) pintar(); });
+/* Tamaño del panel (para paneles estrechos, p. ej. iPad) */
+function leerZoom() { try { return Number(localStorage.getItem('volZoom')) || 1; } catch (e) { return 1; } }
+function ponerZoom(z) {
+  z = Math.max(0.7, Math.min(1.2, Math.round(z * 100) / 100));
+  try { localStorage.setItem('volZoom', String(z)); } catch (e) { /* sin almacenamiento */ }
+  document.documentElement.style.zoom = z;
+  const el = document.getElementById('zoom-v'); if (el) el.textContent = Math.round(z * 100) + '%';
+}
+ponerZoom(leerZoom());
 if (window.Office && Office.onReady) Office.onReady(() => cargar()); else cargar();
 </script>
 </body>
