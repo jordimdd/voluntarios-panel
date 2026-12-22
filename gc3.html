@@ -337,8 +337,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const sem = { nombre, n, proyecto: t(val(5, 10)), fin, franjas, gc, puestos, trabajos, comentarios, dias: [] };
     BLOQUES.forEach((b, k) => {
       const usados = {};
-      const fr = franjas.map(f => {
-        const plazas = f.filas.map(r => {
+      // fila que es cabecera otros días pero este no (sin combinar y con una persona): pertenece al oficio de encima
+      const suelta = r => !!combinadas && !combinadas.some(a => a.f === r && a.c === b && a.n >= 4) && !!t(val(r, b + 2));
+      const fr = franjas.map((f, i) => {
+        const ultima = f.filas[f.filas.length - 1], sig = i + 1 < franjas.length ? franjas[i + 1].h : fin, extra = cabs.filter(r => r > ultima && r <= sig && suelta(r));
+        const plazas = f.filas.concat(extra).map(r => {
           const marca = t(val(r, b)).toUpperCase(), cn = val(r, b + 4);
           const p = { r, marca, puesto: t(val(r, b + 1)), nombre: t(val(r, b + 2)), ba: t(val(r, b + 3)), cnt: t(cn) === '' ? null : Number(cn) || 0, nota: t(val(r, b + 5)) };
           p.estado = marca === 'GC' ? '' : estadoDeColor(colores[k][r - FILA0]);
@@ -346,7 +349,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           p.libre = !p.nombre && !p.vacante;
           return p;
         });
-        let nom = t(val(f.h, b));
+        let nom = suelta(f.h) ? '' : t(val(f.h, b));
         const texto = nom;
         if (!nom && plazas.some(p => !p.libre)) nom = 'SIN NOMBRE (fila ' + f.h + ')';
         if (nom && usados[norm(nom)]) nom += ' (fila ' + f.h + ')';
@@ -580,7 +583,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (!f) throw new Error(area + ' no existe el ' + corto(fecha) + '.');
     const faltan = n - f.plazas.filter(p => p.libre).length;
     if (faltan > 0) {
-      const ult = f.plazas[f.plazas.length - 1].r;
+      const ult = x.sem.franjas.find(z => z.h === f.h).filas.slice(-1)[0];
       await insertar(x.sem.nombre, ult, Array(faltan).fill(ult));
       L = await leer([x.sem.nombre]); x = diaDe(L, fecha); f = franjaDe(x.d, area);
       const nuevas = []; for (let r = ult; r < ult + faltan; r++) BLOQUES.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: f.zona }));
@@ -1613,7 +1616,7 @@ function pintarMover() {
   const tgt = MV.area ? MV.area + ' · ' + largo(MV.fecha) : 'elige un área';
   const sinHueco = MV.area && !resumenArea(MV.fecha, MV.area).vac;
   abrirHoja('<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center"><h2>Mover a ' + esc(MV.nombre) + '</h2>' +
-    '<button class="back" aria-label="Cerrar" onclick="cerrarHoja()">✕</button></div>' + sems +
+    '<button class="back" aria-label="Cerrar" onclick="ASI=null;IMP=null;cerrarHoja()">✕</button></div>' + sems +
     '<div class="stack"><span class="lab">DÍA</span><div style="display:flex;gap:6px;flex-wrap:wrap">' + dias + '</div></div>' +
     '<div class="stack"><span class="lab">ÁREA (huecos libres)</span>' + areas + '</div>' +
     (ya ? '<div class="alert">' + esc(MV.nombre) + ' ya está ese día en ' + esc(ya.area) + '.</div>' : '') +
@@ -1630,7 +1633,7 @@ function hacerMover() {
 
 /* ---------- Diálogos ---------- */
 function abrirHoja(html) {
-  document.getElementById('overlay').innerHTML = '<div class="shade" onclick="if(event.target===this)cerrarHoja()"><div class="sheet" role="dialog" aria-modal="true">' + html + '</div></div>';
+  document.getElementById('overlay').innerHTML = '<div class="shade" onclick="if(event.target===this&&!ASI&&!IMP)cerrarHoja()"><div class="sheet" role="dialog" aria-modal="true">' + html + '</div></div>';
 }
 function cerrarHoja() { MV = null; document.getElementById('overlay').innerHTML = ''; }
 function confirmarQuitar(id) {
@@ -1687,7 +1690,7 @@ function puestoOk(id) { const p = val('pu-p'); cerrarHoja(); llamar('cambiarPues
 
 /* ---------- v2: oficios, semanas, autocompletar, comentarios, ajustes ---------- */
 const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
-const cab = t => '<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>' + t + '</h2><button class="back" aria-label="Cerrar" onclick="cerrarHoja()">✕</button></div>';
+const cab = t => '<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>' + t + '</h2><button class="back" aria-label="Cerrar" onclick="ASI=null;IMP=null;cerrarHoja()">✕</button></div>';
 function semanaFechas(f) { return semanas().find(w => w.n === semanaDe(f)).fechas; }
 function waEquipo(f, a) {
   const x = resumenArea(f, a); const tel = x.resp.tel || (persona(x.resp.nombre) || {}).tel;
@@ -1807,16 +1810,18 @@ function cargarSheetJS() {
   return XLSXP;
 }
 let ASI = null;
+function leyendo() { abrirHoja('<h2>Leyendo el archivo…</h2><div class="spin"></div><span class="sub">Lo comparo con todas las semanas del libro. Puede tardar unos segundos.</span>'); }
+function falloArchivo(e) { S.guardando = false; pintarOverlay(); abrirHoja(cab('No he podido leer el archivo') + '<div class="alert">' + esc((e && e.message) || String(e)) + '</div><span class="sub">No se ha guardado nada.</span><button class="btn" onclick="cerrarHoja()">Cerrar</button>'); }
 function importarAsistencias(input) {
   const f = input.files && input.files[0]; if (!f) return;
-  cerrarHoja(); S.guardando = true; pintarOverlay();
+  leyendo();
   cargarSheetJS().then(() => f.arrayBuffer()).then(buf => {
     const wb = XLSX.read(buf, { type: 'array', raw: true });
     // de las hojas del archivo, la que tiene una fila por persona y día (Fecha + Nombre o número); si no hay, la primera
     const hojas = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
     const reg = hojas.find(h => h.slice(0, 20).some(f => f.some(c => /^fecha$/i.test(String(c).trim())) && f.some(c => /nombre/i.test(String(c)))));
     return VOL_API.analizarAsistencias(reg || hojas[0], S.fecha);
-  }).then(a => { S.guardando = false; pintarOverlay(); ASI = a; pintarAsi(); }).catch(e => { S.guardando = false; pintarOverlay(); toast(e.message || String(e), true); });
+  }).then(a => { S.guardando = false; pintarOverlay(); ASI = a; pintarAsi(); }).catch(e => { S.guardando = false; pintarOverlay(); falloArchivo(e); });
 }
 function pintarAsi() {
   const top = (document.querySelector('.sheet') || {}).scrollTop || 0, n = ASI.dias.filter(d => d.usar).length;
@@ -1860,8 +1865,7 @@ function guardarImp() { const a = IMP; IMP = null; cerrarHoja(); llamar('guardar
 function importarArchivo(cod, input) {
   const f = input.files && input.files[0];
   if (!f) return;
-  cerrarHoja();
-  S.guardando = true; pintarOverlay();
+  leyendo();
   cargarSheetJS().then(() => f.arrayBuffer()).then(buf => {
     const wb = XLSX.read(buf, { type: 'array', cellDates: true });
     const ws = wb.Sheets[wb.SheetNames[0]]; if (!ws['!ref']) throw new Error('El archivo está vacío.');
@@ -1871,7 +1875,7 @@ function importarArchivo(cod, input) {
     Object.keys(ws).forEach(a => { if (a[0] === '!' || !ws[a].c) return; const f = filas[XLSX.utils.decode_cell(a).r - r0], x = ws[a].c.map(c => String(c.t || '').replace(/^[^\n:]{3,40}:\s*/, '')).join(' ').replace(/\s+/g, ' ').trim(); if (f && x) { f.nota = (f.nota ? f.nota + ' · ' : '') + x; hay = true; } });
     if (hay) { const n = Math.max.apply(null, filas.map(f => f.length)); filas.forEach((f, i) => { f[n] = i ? f.nota || '' : 'Nota equipo'; }); }
     return VOL_API.analizarLista(filas).then(a => { S.guardando = false; pintarOverlay(); IMP = a; pintarRepes(); });
-  }).catch(e => { S.guardando = false; pintarOverlay(); toast(e.message || String(e), true); });
+  }).catch(e => { S.guardando = false; pintarOverlay(); falloArchivo(e); });
 }
 
 /* ---------- 4. Añadir desde bolsas ---------- */
