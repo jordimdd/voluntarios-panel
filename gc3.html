@@ -418,8 +418,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   function leerFechas(x) { const o = {}; t(x).split(';').forEach(y => { const [f, v] = y.split('='); if (/^\d{4}-/.test(f)) o[f] = v || 'Sí'; }); return o; }
   const lunesDe = f => { const d = Date.parse(f + 'T12:00:00Z'); return new Date(d - (new Date(d).getUTCDay() + 6) % 7 * 86400000).toISOString().slice(0, 10); };
   // Disponibilidad de una persona un día: la de esa semana si ha respondido; si no, la general por día de la semana
+  const AVISO = 'No (avisó)', esAviso = v => /^no \(avis/i.test(t(v));
   function dispEn(p, f) {
-    const sem = lunesDe(f), fs = Object.keys(p.fechas || {}).filter(x => lunesDe(x) === sem);
+    if (esAviso((p.fechas || {})[f])) return { info: true, hoy: AVISO };
+    const sem = lunesDe(f), fs = Object.keys(p.fechas || {}).filter(x => lunesDe(x) === sem && !esAviso(p.fechas[x]));
     if (fs.length) return { info: true, hoy: p.fechas[f] === '-' ? '' : p.fechas[f] || '' };
     return { info: p.disp.some(Boolean), hoy: p.disp[diaSemana(f)] || '' };
   }
@@ -694,6 +696,34 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (r.totales && L2.hojas.some(h => TOT_RE.test(h))) { try { await escribirTotales(L2, true); } catch (e) { console.warn('Totales', e); } }
     return { datos: datos(L2), msg: r.msg || '' };
   }
+  const puestosDia = (d, quien) => { const fs = filasDe(d, quien); return [].concat(...d.franjas.map(f => f.plazas.filter(p => fs.indexOf(p) >= 0).map(p => ({ f, p })))); };
+  async function quitarDia(L, x, dejarHueco) {
+    const fs = puestosDia(x.d, x.p), o = { marca: '', nombre: '', ba: '', cnt: '', nota: '' }; if (!dejarHueco) o.puesto = '';
+    await escribir([].concat(...fs.map(q => cel(x.sem, x.d, q.p.r, o))));
+    await pintar(x.sem.nombre, fs.map(q => ({ r: q.p.r, k: x.d.k, estado: dejarHueco && q.p.puesto ? 'BUSCAR' : '', zona: q.f.zona })), baseSolo(L, x.sem.nombre));
+  }
+  // Apunta (o borra) en la hoja «Voluntarios GC3» que una persona ha avisado de que no puede un día concreto
+  async function anotarAviso(L, per, fecha, pon) {
+    if (!pon && !L.vol) return;
+    await Excel.run(async ctx => {
+      let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_VOL); await ctx.sync();
+      let v = [];
+      if (ws.isNullObject) ws = ctx.workbook.worksheets.add(HOJA_VOL);
+      else { const u = ws.getUsedRangeOrNullObject(); u.load('values,isNullObject'); await ctx.sync(); if (!u.isNullObject) v = u.values; }
+      if (!v.length || !v[0].some(c => norm(c) === 'nombre')) { if (!pon) return; if (v.some(f => f.some(c => t(c)))) throw new Error('La hoja «' + HOJA_VOL + '» no tiene la columna Nombre.'); v = [CAB_VOL.slice()]; const c = ws.getRange('A1:' + colL(CAB_VOL.length) + '1'); c.values = v; c.format.font.bold = true; }
+      const ix = k => v[0].findIndex(c => norm(c) === norm(k)), iN = ix('Nombre'), iB = ix('BA'); let iF = ix('Fechas');
+      if (iF < 0) { if (!pon) return; iF = v[0].length; ws.getRange(dir(iF + 1, 1)).values = [['Fechas']]; }
+      const ba = nba(per.ba);
+      let i = v.findIndex((f, j) => j && ba && iB >= 0 && nba(f[iB]) === ba);
+      if (i < 0) i = v.findIndex((f, j) => j && claveNombre(t(f[iN])) === claveNombre(per.nombre) && !(ba && iB >= 0 && t(f[iB])));
+      const f = i > 0 ? leerFechas(v[i][iF]) : {};
+      if (!pon && !esAviso(f[fecha])) return;
+      if (pon) f[fecha] = AVISO; else delete f[fecha];
+      if (i < 0) { i = v.length; ws.getRange(dir(iN + 1, i + 1)).values = [[per.nombre]]; if (iB >= 0) ws.getRange(dir(iB + 1, i + 1)).values = [[per.ba || '']]; }
+      ws.getRange(dir(iF + 1, i + 1)).values = [[Object.keys(f).sort().map(k => k + '=' + f[k]).join(';')]];
+      await ctx.sync();
+    });
+  }
   const API = {
     actualizarTotales: () => operar([], async () => {
       C = null; const L = await leer(null), T = await escribirTotales(L);
@@ -745,6 +775,30 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { totales: true };
     }),
 
+    // Nos dice que no puede: se quita de todos sus puestos del día, quedan por cubrir y se apunta en la lista
+    noPuede: id => operar([hojaDeId(id)], async L => {
+      const x = buscar(L, id), n = x.p.nombre;
+      if (x.p.marca === 'GC') throw new Error(n + ' es miembro del GC3: márcale un 0 (fiesta).');
+      await anotarAviso(L, x.p, x.d.fecha, true);
+      await quitarDia(L, x, true);
+      return { totales: true, msg: n + ' no puede el ' + corto(x.d.fecha) + '. Queda apuntado y su puesto, por cubrir.' };
+    }),
+    // Lo anulamos nosotros: rojo y 0 en todos sus puestos del día hasta que se le avise
+    anularDia: id => operar([hojaDeId(id)], async L => {
+      const x = buscar(L, id), n = x.p.nombre;
+      if (x.p.marca === 'GC') throw new Error(n + ' es miembro del GC3: márcale un 0 (fiesta).');
+      const fs = puestosDia(x.d, x.p);
+      await escribir([].concat(...fs.map(q => cel(x.sem, x.d, q.p.r, { cnt: 0 }))));
+      await pintar(x.sem.nombre, fs.map(q => ({ r: q.p.r, k: x.d.k, estado: 'BORRAR', zona: q.f.zona })), baseSolo(L, x.sem.nombre));
+      return { totales: true, msg: n + ' anulado, pendiente de avisar' };
+    }),
+    // Ya avisado: sale de la convocatoria de ese día. Sigue disponible para otros días
+    quitarAnulado: (id, dejarHueco) => operar([hojaDeId(id)], async L => {
+      const x = buscar(L, id), n = x.p.nombre;
+      await quitarDia(L, x, dejarHueco);
+      return { totales: true, msg: n + ' avisado y quitado del ' + corto(x.d.fecha) };
+    }),
+
     asignar: (id, per) => operar([hojaDeId(id)], async L => {
       const x = buscar(L, id);
       if (x.p.nombre) throw new Error('Ese hueco ya lo ocupa ' + x.p.nombre + '. Pulsa ⟳.');
@@ -752,6 +806,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       let gc = x.sem.gc[norm(per.nombre)]; if (gc && gc.ba && per.ba && nba(gc.ba) !== nba(per.ba)) gc = null;
       await escribir(cel(x.sem, x.d, x.p.r, { marca: gc ? 'GC' : 'PT', puesto: x.p.puesto || (x.f.zona === 'oficio' ? per.puesto || 'Peón' : ''), nombre: gc ? gc.nombre : per.nombre, ba: (gc && gc.ba) || per.ba || '', cnt: cuentaPara(x.d, per, gc) }));
       await pintar(x.sem.nombre, [{ r: x.p.r, k: x.d.k, estado: gc ? '' : 'PROCESO', zona: x.f.zona }], baseSolo(L, x.sem.nombre));
+      await anotarAviso(L, per, x.d.fecha, false);      // si se le vuelve a poner, el aviso ya no vale
     }),
 
     mover: (id, fecha, area) => operar([hojaDeId(id), hojaDeFecha(fecha)], async L => {
@@ -925,7 +980,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 
     autocompletar: (fecha, area, nH, nM, soloNuevos) => operar([hojaDeFecha(fecha)], async L => {
       let x = diaDe(L, fecha), f = franjaDe(x.d, area); if (!f) throw new Error('No encuentro ' + area + ' ese día.');
-      const bol = leerBolsas(L), cony = {}, haySemana = bol[0].gente.some(p => Object.keys(p.fechas || {}).some(f => lunesDe(f) === lunesDe(fecha)));
+      const bol = leerBolsas(L), cony = {}, haySemana = bol[0].gente.some(p => Object.keys(p.fechas || {}).some(f => lunesDe(f) === lunesDe(fecha) && !esAviso(p.fechas[f])));
       bol.forEach(b => b.gente.forEach(p => { if (p.parejaNombre && filasDe(x.d, p).length) cony[norm(p.parejaNombre)] = 1; }));
       const cand = bol[0].gente.filter(p => {
         if (!p.sexo || filasDe(x.d, p).length || (soloNuevos && p.dias)) return false;
@@ -1087,7 +1142,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         let z = out.find(y => o.BA && nba(y[ix('BA')]) === o.BA) || out.find(y => claveNombre(y[ix('Nombre')]) === claveNombre(o.Nombre) && !(o.BA && t(y[ix('BA')])));
         if (!z) { z = cab.map(() => ''); out.push(z); nu++; } else act++;
         const f = leerFechas(z[ix('Fechas')]); Object.keys(f).forEach(k => { if (k < viejo) delete f[k]; });
-        slots.forEach(k => { const v = t(x.disp[k]); if (/^\d/.test(k)) f[k] = v || '-'; else z[ix(k)] = v; });
+        slots.forEach(k => { const v = t(x.disp[k]); if (/^\d/.test(k)) { if (!esAviso(f[k])) f[k] = v || '-'; } else z[ix(k)] = v; });
         Object.keys(o).forEach(k => { const c = ix(k); if (c >= 0 && (o[k] || k === 'Comentario' || k === 'NotaEquipo')) z[c] = o[k]; });
         z[ix('Fechas')] = Object.keys(f).sort().map(k => k + '=' + f[k]).join(';');
         L.semanas.forEach(sm => sm.dias.forEach(d => { const v = x.disp[d.fecha] || x.disp[DISP[d.fecha ? diaSemana(d.fecha) : 0]]; if (d.fecha >= ahora().slice(0, 10) && /^no\b/i.test(t(v)) && filasDe(d, { nombre: o.Nombre, ba: o.BA }).length) choques.push(o.Nombre + ' (' + corto(d.fecha) + ')'); }));
@@ -1263,8 +1318,8 @@ function isDesk() { return MQ.matches; }
 function setData(d) { d.ocultos = d.huecos.filter(h => h.inactivo); d.huecos = d.huecos.filter(h => !h.inactivo);  S.data = d; }
 function persona(nombre, ba) { const bp = bolsaDe(nombre, ba); return bp ? bp.p : null; }
 const lunesUI = f => { const d = fD(f); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
-function dispSemana(p, f) { return !!(p && p.fechas) && Object.keys(p.fechas).some(x => lunesUI(x) === lunesUI(f)); }
-function dispDe(p, f) { if (dispSemana(p, f)) { const v = p.fechas[f]; return !v || v === '-' ? '' : v; } return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
+function dispSemana(p, f) { return !!(p && p.fechas) && Object.keys(p.fechas).some(x => lunesUI(x) === lunesUI(f) && !/^no \(avis/i.test(p.fechas[x])); }
+function dispDe(p, f) { if (p && p.fechas && /^no \(avis/i.test(p.fechas[f] || '')) return p.fechas[f]; if (dispSemana(p, f)) { const v = p.fechas[f]; return !v || v === '-' ? '' : v; } return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
 function hayDisp(p) { return !!(p && p.disp && p.disp.some(Boolean)); }
 function marcas(h) {
   const p = persona(h.nombre, h.ba), out = [], d = dispDe(p, h.fecha);
@@ -1341,7 +1396,7 @@ const EST = {
   PRIMERA: ['Primera vez', '#8A6100', '#FFC000'], BORRAR: ['Llamar para anular', 'var(--bad)', '#FF0000']
 };
 const punto = c => '<span style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:' + c + '"></span>';
-const estTxt = h => h.viene === 'NO' ? 'Fiesta' : h.viene === 'SI' ? 'Confirmado' : 'Sin confirmar';
+const estTxt = h => h.estado === 'BORRAR' ? 'Anulado' : h.viene === 'NO' ? 'Fiesta' : h.viene === 'SI' ? 'Confirmado' : 'Sin confirmar';
 const estCol = h => h.viene === 'NO' ? 'var(--bad)' : h.viene === 'SI' ? 'var(--ok)' : 'var(--muted2)';
 const estHtml = h => '<span class="note" style="color:' + estCol(h) + ';font-weight:600">' + estTxt(h) + (h.estado ? ' · ' + punto(EST[h.estado][2]) + EST[h.estado][0] : '') + (h.llamada === 'T' ? ' · T llamado' : h.llamada === 'PT' ? ' · PT por llamar' : '') + '</span>';
 const huecoDe = id => S.data.huecos.find(x => x.id === id);
@@ -1530,14 +1585,49 @@ function tarjetaPersona(h) {
     '<div class="two">' +
       '<button class="btn okb ' + (si ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'SI\'])">1 · Confirmado</button>' +
       '<button class="btn badb ' + (nv ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'NO\'])">0 · Fiesta</button>' +
-    '</div><button class="btn" style="min-height:38px;font-size:13px" onclick="waDlg(\'' + esc(h.id) + '\')">' + ICON.wa + (pideConf(h) ? 'WhatsApp: pedir confirmación' : 'WhatsApp') + '</button></div>';
+    '</div><button class="btn" style="min-height:38px;font-size:13px" onclick="waDlg(\'' + esc(h.id) + '\')">' + ICON.wa + (anulado(h) ? 'WhatsApp: avisar de la anulación' : pideConf(h) ? 'WhatsApp: pedir confirmación' : 'WhatsApp') + '</button>' + (h.gc ? '' : '<button class="btn' + (anulado(h) ? ' badb' : '') + '" style="min-height:38px;font-size:13px" onclick="noVieneDlg(\'' + esc(h.id) + '\')">' + (anulado(h) ? 'Ya avisado: quitar…' : 'No viene o anular…') + '</button>') + '</div>';
 }
 const MESL = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const diaTexto = f => { const d = fD(f); return DIASL[d.getDay()].toLowerCase() + ' ' + d.getDate() + ' de ' + MESL[d.getMonth()]; };
+const anulado = h => h.estado === 'BORRAR';
+function noVieneDlg(id) {
+  const h = huecoDe(id), op = (fn, a, b) => '<button class="opt" style="height:auto;padding:12px 14px" onclick="cerrarHoja();' + fn + '"><span style="font-weight:600;text-align:left">' + a + '<br><span class="note" style="font-weight:400">' + b + '</span></span></button>', q = "'" + esc(id) + "'";
+  const otros = S.data.huecos.filter(x => x.fecha === h.fecha && x.id !== h.id && norm(x.nombre) === norm(h.nombre) && !otroNum(x.ba, h.ba)).map(x => x.area);
+  const aviso = otros.length ? '<div class="alert">Ese día también está en ' + esc(otros.join(', ')) + ': se aplica a todos sus puestos.</div>' : '';
+  if (anulado(h)) abrirHoja(cab('¿Ya has avisado a ' + esc(h.nombre) + '?') + '<span class="sub">' + esc(h.area) + ' · ' + esc(largo(h.fecha)) + '. Se quita de este día y sigue disponible para otros.</span>' + aviso +
+    '<div class="stack">' + op('sacar(' + q + ",'quitarAnulado',[true])", 'Quitar y dejar el puesto por cubrir', 'Si hará falta otra persona') + op('sacar(' + q + ",'quitarAnulado',[false])", 'Quitar y vaciar la fila', 'Si ese trabajo ya no se hace') + '</div><button class="btn" onclick="cerrarHoja()">Todavía no</button>');
+  else abrirHoja(cab(esc(h.nombre)) + '<span class="sub">' + esc(h.area) + ' · ' + esc(largo(h.fecha)) + '. ¿Qué ha pasado?</span>' + aviso +
+    '<div class="stack">' + op('sacar(' + q + ",'noPuede',[])", 'Nos dice que no puede venir', 'Se quita, el puesto queda por cubrir y se apunta para no volver a proponerle ese día') +
+      op('anular(' + q + ')', 'Se lo anulamos nosotros', 'Por un cambio en los trabajos. Queda en rojo y con 0 hasta que le avises') + '</div><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function sacar(id, fn, mas) {
+  const h = huecoDe(id), vuelta = { t: 'area', fecha: h.fecha, area: h.area };
+  llamar(fn, [id].concat(mas)).then(() => { S.pila = S.pila.filter(p => !(p.t === 'ficha' && p.id === id)); if (!S.pila.length || S.pila[S.pila.length - 1].t !== 'area') S.pila.push(vuelta); pintar(); }).catch(() => {});
+}
+function anular(id) { llamar('anularDia', [id]).then(() => { if (huecoDe(id)) waDlg(id); }).catch(() => {}); }
 const pideConf = h => h.llamada === 'PT' && h.viene !== 'SI' && h.viene !== 'NO';
+// Textos para avisar de una anulación nuestra. Citas: Traducción del Nuevo Mundo (jw.org). [título, cita que se ve en la lista, mensaje]
+function textosAnula(n, dia, obra) {
+  const fin = '\n\nPor favor, confírmanos que has leído este mensaje. Muchas gracias.\n\nEquipo gestión voluntarios';
+  return [
+    ['Buena disposición', '2 Corintios 8:12 · «Si hay buena disposición, lo que la persona da agrada mucho»', 'Hola ' + n + ', muchas gracias por ofrecerte de buena gana para la obra de ' + obra + '. Lo valoramos mucho.\n\nHa surgido un cambio en la planificación y, sintiéndolo mucho, tenemos que cancelar tu invitación para el ' + dia + '. Te pedimos disculpas por las molestias.\n\nAunque esta vez no pueda ser, nos acordamos de lo que dice 2 Corintios 8:12: «Si hay buena disposición, lo que la persona da agrada mucho». Y la tuya se ha notado. Esperamos contar contigo en otra ocasión.' + fin],
+    ['No se olvida', 'Hebreos 6:10 · «Dios no es injusto y no se olvida de las obras de ustedes»', 'Hola ' + n + ', te escribimos por tu invitación para el ' + dia + ' en la obra de ' + obra + '. Ha habido un cambio en los trabajos y nos vemos obligados a cancelarla. Lo sentimos de verdad, porque sabemos que habías reservado ese día.\n\nTe agradecemos mucho el esfuerzo. Como dice Hebreos 6:10, «Dios no es injusto y no se olvida de las obras de ustedes». Nosotros tampoco olvidamos tu buena disposición, y nos encantará volver a invitarte.' + fin],
+    ['Con alegría', '2 Corintios 9:7 · «Dios ama al que da con alegría»', 'Hola ' + n + ', muchas gracias por tu buena disposición para ayudar.\n\nPor un cambio en la planificación de la obra de ' + obra + ', tenemos que cancelar tu invitación para el ' + dia + '. Perdona las molestias.\n\nTu actitud nos recuerda a 2 Corintios 9:7: «Dios ama al que da con alegría». Gracias por ofrecerte así. Te avisaremos cuando haya otra oportunidad.' + fin],
+    ['Breve', 'Jueces 5:2 · «El pueblo que se ofreció voluntariamente»', 'Hola ' + n + ', sentimos decirte que, por un cambio en la planificación, tenemos que cancelar tu invitación para el ' + dia + ' en la obra de ' + obra + '. Disculpa las molestias.\n\nJueces 5:2 habla con aprecio del «pueblo que se ofreció voluntariamente». Ese mismo aprecio sentimos por ti. Esperamos verte pronto.' + fin],
+    ['Se ofrece voluntariamente', 'Salmo 110:3 · «Tu pueblo se ofrecerá voluntariamente»', 'Hola ' + n + ', queremos darte las gracias por ofrecerte para trabajar en la obra de ' + obra + ' el ' + dia + '.\n\nHemos tenido que cambiar la planificación y ese día al final no se harán los trabajos previstos, así que nos vemos obligados a cancelar tu invitación. Sentimos avisarte con este cambio.\n\nSalmo 110:3 dice: «Tu pueblo se ofrecerá voluntariamente». Nos anima mucho ver ese mismo espíritu en ti. Ojalá podamos trabajar juntos muy pronto.' + fin],
+    ['Un pueblo feliz', '1 Crónicas 29:9 · «El pueblo estaba feliz por haber hecho estas ofrendas voluntarias»', 'Hola ' + n + ', tenemos que darte una noticia que nos sabe mal: ha cambiado la planificación de la obra de ' + obra + ' y debemos cancelar tu invitación para el ' + dia + '. Te pedimos disculpas.\n\nGracias por regalarnos tu tiempo con tan buen ánimo. Nos recuerda a lo que cuenta 1 Crónicas 29:9: «El pueblo estaba feliz por haber hecho estas ofrendas voluntarias». Tu ofrecimiento también nos hace felices a nosotros, y seguimos contando contigo para otros días.' + fin]
+  ];
+}
+// Primer paso al avisar de una anulación: elegir el texto. Después se abre el mensaje ya escrito
+function elegirTexto(id) {
+  const h = huecoDe(id);
+  abrirHoja(cab('Avisar a ' + esc(h.nombre)) + '<span class="sub">Anulación del ' + esc(largo(h.fecha).toLowerCase()) + '. Elige el texto; después podrás retocarlo.</span><div class="stack">' +
+    textosAnula('', '', '').map((x, i) => '<button class="opt" style="height:auto;padding:11px 14px" onclick="S.waTexto=' + i + ';waDlg(\'' + esc(id) + '\',true)"><span style="font-weight:600;text-align:left">' + x[0] + '<br><span class="note" style="font-weight:400">' + x[1] + '</span></span></button>').join('') + '</div>');
+}
 function waMensaje(h) {
   const n = h.nombre.split(',')[1] ? h.nombre.split(',')[1].trim() : h.nombre.trim().split(' ')[0];
   const obra = S.data.proyecto.replace(/^GC3 · /, '').toLowerCase().replace(/(^|[\s\/-])\S/g, c => c.toUpperCase()), dia = diaTexto(h.fecha);
+  if (anulado(h)) return textosAnula(n, dia, obra)[S.waTexto || 0][2];
   if (h.viene === 'NO') return 'Hola ' + n + ', ';
   if (!pideConf(h)) return 'Hola ' + n + ', te esperamos el ' + dia + ' en la obra de ' + obra + ' para ' + h.area.toLowerCase() + '.' + (h.viene === 'SI' ? '' : ' ¿Nos confirmas que vienes?') + ' Muchas gracias.\n\nEquipo gestión voluntarios';
   const bp = bolsaDe(h.nombre, h.ba), dd = dispDe(bp && bp.p, h.fecha), dijo = dd && !/^no\b/i.test(dd);
@@ -1545,11 +1635,13 @@ function waMensaje(h) {
     (dijo ? 'Por el formulario que rellenaste, tenías disponibilidad el ' + dia + '. Querríamos saber si podemos contar contigo este día para que acudas al proyecto.' : 'Querríamos saber si podemos contar contigo el ' + dia + ' para que acudas al proyecto.') +
     '\n\nSi puedes responder a este mensaje, te lo agradeceríamos, y en breve una hermana del equipo se pondrá en contacto contigo para hacer los últimos recordatorios de seguridad.\n\nMuchas gracias.\n\nEquipo gestión voluntarios';
 }
-function waDlg(id) {
+function waDlg(id, elegido) {
+  if (!elegido && anulado(huecoDe(id))) { elegirTexto(id); return; }
   const h = S.data.huecos.find(x => x.id === id), tel = h.tel || (persona(h.nombre, h.ba) || {}).tel || '';
   abrirHoja(cab('WhatsApp a ' + esc(h.nombre)) + '<span class="sub">' + esc(largo(h.fecha)) + ' · ' + esc(h.area) + '. Puedes cambiar el texto antes de abrirlo. No se envía nada hasta que pulses enviar en WhatsApp.</span>' +
     (tel ? '' : '<div class="alert">No tengo su teléfono. Escríbelo aquí, o importa la lista de voluntarios para que salga solo.</div>') +
     '<label class="lab" for="wa-n">TELÉFONO</label><input class="inp" id="wa-n" type="tel" value="' + esc(tel) + '" placeholder="600 000 000" oninput="waRef()">' +
+    (anulado(h) ? '<button class="btn" onclick="elegirTexto(\'' + esc(id) + '\')">‹ Elegir otro texto</button>' : '') +
     '<label class="lab" for="wa-t">MENSAJE</label><textarea class="inp" id="wa-t" style="min-height:230px" oninput="waRef()">' + esc(waMensaje(h)) + '</textarea>' +
     '<a class="btn pri" id="wa-app" target="_blank" rel="noopener">' + ICON.wa + 'Abrir en la aplicación</a><a class="btn" id="wa-web" target="_blank" rel="noopener">Abrir en WhatsApp Web</a>');
   waRef();
@@ -1613,7 +1705,7 @@ function vFicha(id, desk) {
         '<span class="lab">CONFIRMACIÓN (última columna)</span><div class="two"><button class="btn okb ' + (h.viene === 'SI' ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'SI\']).catch(()=>{})">1 · Confirmado</button><button class="btn badb ' + (h.viene === 'NO' ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'NO\']).catch(()=>{})">0 · Fiesta</button></div>' +
         '<button class="btn" onclick="puestoDlg(\'' + esc(h.id) + '\')">Cambiar puesto</button>' +
         '<button class="btn" onclick="sustituir(\'' + esc(h.id) + '\')">Sustituir por otro voluntario</button>' +
-        '<button class="btn link" onclick="confirmarQuitar(\'' + esc(h.id) + '\')">Quitar de este día</button>' +
+        (h.gc ? '' : '<button class="btn badb" onclick="noVieneDlg(\'' + esc(h.id) + '\')">' + (anulado(h) ? 'Ya avisado: quitar…' : 'No viene o anular…') + '</button>') + '<button class="btn link" onclick="confirmarQuitar(\'' + esc(h.id) + '\')">Quitar de este día</button>' +
       '</div>' +
     '</section>';
 }
@@ -1917,7 +2009,7 @@ function vAnadir(ctx, desk) {
   const filas = b.gente.filter(p => !q || norm(p.nombre + ' ' + p.ba + ' ' + p.areas + ' ' + p.notas).indexOf(q) >= 0).map(p => {
     const en = asignadoEn(p.nombre, f, p.ba);
     const dd = dispDe(p, f);
-    const noDisp = norm(p.disponible) === 'no' || ((dispSemana(p, f) || hayDisp(p)) && (!dd || /^no\b/i.test(dd)));
+    const noDisp = norm(p.disponible) === 'no' || /^no\b/i.test(dd) || ((dispSemana(p, f) || hayDisp(p)) && (!dd || /^no\b/i.test(dd)));
     return { p, en, noDisp, dd, orden: en ? 2 : (noDisp ? 3 : (dd ? 0 : 1)) };
   }).sort((u, v) => u.orden - v.orden || u.p.nombre.localeCompare(v.p.nombre, 'es'));
   const rows = filas.map(r => {
@@ -1926,7 +2018,7 @@ function vAnadir(ctx, desk) {
     let avail, col, btn;
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button><button class="btn" title="Segundo puesto el mismo día: cuenta 0" onclick="asignarP(' + S.bolsaTab + ',' + J(p.id || p.nombre) + ')">+ También</button>'; }
-    else if (r.noDisp) { avail = 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     else { avail = (r.dd ? 'Disponible ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = 'var(--ok)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
     return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span><span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
