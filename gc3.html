@@ -1608,7 +1608,7 @@ function anular(id) { llamar('anularDia', [id]).then(() => { if (huecoDe(id)) wa
 const pideConf = h => h.llamada === 'PT' && h.viene !== 'SI' && h.viene !== 'NO';
 // Textos para avisar de una anulación nuestra. Citas: Traducción del Nuevo Mundo (jw.org). [título, cita que se ve en la lista, mensaje]
 function textosAnula(n, dia, obra) {
-  const fin = '\n\nPor favor, confírmanos que has leído este mensaje. Muchas gracias.\n\nEquipo gestión voluntarios';
+  const fin = '\n\nPor favor, confírmanos que has leído este mensaje. Muchas gracias.\n\nEquipo gestión voluntarios GC03';
   return [
     ['Buena disposición', '2 Corintios 8:12 · «Si hay buena disposición, lo que la persona da agrada mucho»', 'Hola ' + n + ', muchas gracias por ofrecerte de buena gana para la obra de ' + obra + '. Lo valoramos mucho.\n\nHa surgido un cambio en la planificación y, sintiéndolo mucho, tenemos que cancelar tu invitación para el ' + dia + '. Te pedimos disculpas por las molestias.\n\nAunque esta vez no pueda ser, nos acordamos de lo que dice 2 Corintios 8:12: «Si hay buena disposición, lo que la persona da agrada mucho». Y la tuya se ha notado. Esperamos contar contigo en otra ocasión.' + fin],
     ['No se olvida', 'Hebreos 6:10 · «Dios no es injusto y no se olvida de las obras de ustedes»', 'Hola ' + n + ', te escribimos por tu invitación para el ' + dia + ' en la obra de ' + obra + '. Ha habido un cambio en los trabajos y nos vemos obligados a cancelarla. Lo sentimos de verdad, porque sabemos que habías reservado ese día.\n\nTe agradecemos mucho el esfuerzo. Como dice Hebreos 6:10, «Dios no es injusto y no se olvida de las obras de ustedes». Nosotros tampoco olvidamos tu buena disposición, y nos encantará volver a invitarte.' + fin],
@@ -1629,11 +1629,11 @@ function waMensaje(h) {
   const obra = S.data.proyecto.replace(/^GC3 · /, '').toLowerCase().replace(/(^|[\s\/-])\S/g, c => c.toUpperCase()), dia = diaTexto(h.fecha);
   if (anulado(h)) return textosAnula(n, dia, obra)[S.waTexto || 0][2];
   if (h.viene === 'NO') return 'Hola ' + n + ', ';
-  if (!pideConf(h)) return 'Hola ' + n + ', te esperamos el ' + dia + ' en la obra de ' + obra + ' para ' + h.area.toLowerCase() + '.' + (h.viene === 'SI' ? '' : ' ¿Nos confirmas que vienes?') + ' Muchas gracias.\n\nEquipo gestión voluntarios';
+  if (!pideConf(h)) return 'Hola ' + n + ', te esperamos el ' + dia + ' en la obra de ' + obra + ' para ' + h.area.toLowerCase() + '.' + (h.viene === 'SI' ? '' : ' ¿Nos confirmas que vienes?') + ' Muchas gracias.\n\nEquipo gestión voluntarios GC03';
   const bp = bolsaDe(h.nombre, h.ba), dd = dispDe(bp && bp.p, h.fecha), dijo = dd && !/^no\b/i.test(dd);
   return 'Hola ' + n + ', somos el equipo externo del Grupo de Construcción 3, que gestiona las disponibilidades de los voluntarios para la obra de ' + obra + '. ' +
     (dijo ? 'Por el formulario que rellenaste, tenías disponibilidad el ' + dia + '. Querríamos saber si podemos contar contigo este día para que acudas al proyecto.' : 'Querríamos saber si podemos contar contigo el ' + dia + ' para que acudas al proyecto.') +
-    '\n\nSi puedes responder a este mensaje, te lo agradeceríamos, y en breve una hermana del equipo se pondrá en contacto contigo para hacer los últimos recordatorios de seguridad.\n\nMuchas gracias.\n\nEquipo gestión voluntarios';
+    '\n\nSi puedes responder a este mensaje, te lo agradeceríamos, y en breve una hermana del equipo se pondrá en contacto contigo para hacer los últimos recordatorios de seguridad.\n\nMuchas gracias.\n\nEquipo gestión voluntarios GC03';
 }
 function waDlg(id, elegido) {
   if (!elegido && anulado(huecoDe(id))) { elegirTexto(id); return; }
