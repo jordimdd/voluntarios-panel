@@ -1530,7 +1530,34 @@ function tarjetaPersona(h) {
     '<div class="two">' +
       '<button class="btn okb ' + (si ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'SI\'])">1 · Confirmado</button>' +
       '<button class="btn badb ' + (nv ? 'on' : '') + '" onclick="llamar(\'marcarViene\',[\'' + esc(h.id) + '\',\'NO\'])">0 · Fiesta</button>' +
-    '</div></div>';
+    '</div><button class="btn" style="min-height:38px;font-size:13px" onclick="waDlg(\'' + esc(h.id) + '\')">' + ICON.wa + (pideConf(h) ? 'WhatsApp: pedir confirmación' : 'WhatsApp') + '</button></div>';
+}
+const MESL = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const diaTexto = f => { const d = fD(f); return DIASL[d.getDay()].toLowerCase() + ' ' + d.getDate() + ' de ' + MESL[d.getMonth()]; };
+const pideConf = h => h.llamada === 'PT' && h.viene !== 'SI' && h.viene !== 'NO';
+function waMensaje(h) {
+  const n = h.nombre.split(',')[1] ? h.nombre.split(',')[1].trim() : h.nombre.trim().split(' ')[0];
+  const obra = S.data.proyecto.replace(/^GC3 · /, '').toLowerCase().replace(/(^|[\s\/-])\S/g, c => c.toUpperCase()), dia = diaTexto(h.fecha);
+  if (h.viene === 'NO') return 'Hola ' + n + ', ';
+  if (!pideConf(h)) return 'Hola ' + n + ', te esperamos el ' + dia + ' en la obra de ' + obra + ' para ' + h.area.toLowerCase() + '.' + (h.viene === 'SI' ? '' : ' ¿Nos confirmas que vienes?') + ' Muchas gracias.\n\nEquipo gestión voluntarios';
+  const bp = bolsaDe(h.nombre, h.ba), dd = dispDe(bp && bp.p, h.fecha), dijo = dd && !/^no\b/i.test(dd);
+  return 'Hola ' + n + ', somos el equipo externo del Grupo de Construcción 3, que gestiona las disponibilidades de los voluntarios para la obra de ' + obra + '. ' +
+    (dijo ? 'Por el formulario que rellenaste, tenías disponibilidad el ' + dia + '. Querríamos saber si podemos contar contigo este día para que acudas al proyecto.' : 'Querríamos saber si podemos contar contigo el ' + dia + ' para que acudas al proyecto.') +
+    '\n\nSi puedes responder a este mensaje, te lo agradeceríamos, y en breve una hermana del equipo se pondrá en contacto contigo para hacer los últimos recordatorios de seguridad.\n\nMuchas gracias.\n\nEquipo gestión voluntarios';
+}
+function waDlg(id) {
+  const h = S.data.huecos.find(x => x.id === id), tel = h.tel || (persona(h.nombre, h.ba) || {}).tel || '';
+  abrirHoja(cab('WhatsApp a ' + esc(h.nombre)) + '<span class="sub">' + esc(largo(h.fecha)) + ' · ' + esc(h.area) + '. Puedes cambiar el texto antes de abrirlo. No se envía nada hasta que pulses enviar en WhatsApp.</span>' +
+    (tel ? '' : '<div class="alert">No tengo su teléfono. Escríbelo aquí, o importa la lista de voluntarios para que salga solo.</div>') +
+    '<label class="lab" for="wa-n">TELÉFONO</label><input class="inp" id="wa-n" type="tel" value="' + esc(tel) + '" placeholder="600 000 000" oninput="waRef()">' +
+    '<label class="lab" for="wa-t">MENSAJE</label><textarea class="inp" id="wa-t" style="min-height:230px" oninput="waRef()">' + esc(waMensaje(h)) + '</textarea>' +
+    '<a class="btn pri" id="wa-app" target="_blank" rel="noopener">' + ICON.wa + 'Abrir en la aplicación</a><a class="btn" id="wa-web" target="_blank" rel="noopener">Abrir en WhatsApp Web</a>');
+  waRef();
+}
+function waRef() {
+  let d = val('wa-n').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 9) d = '34' + d;
+  const ok = d.length >= 10, q = 'phone=' + d + '&text=' + encodeURIComponent(val('wa-t'));
+  [['wa-app', 'https://api.whatsapp.com/send?'], ['wa-web', 'https://web.whatsapp.com/send?']].forEach(([i, u]) => { const a = document.getElementById(i); if (ok) a.href = u + q; else a.removeAttribute('href'); a.style.opacity = ok ? '' : '.45'; a.style.pointerEvents = ok ? '' : 'none'; });
 }
 
 /* ---------- 3. Ficha ---------- */
@@ -1547,7 +1574,6 @@ function vFicha(id, desk) {
   const todo = S.data.huecos.filter(x => norm(x.nombre) === norm(h.nombre) && !otroNum(x.ba, h.ba));
   const hV = todo.filter(x => x.viene === 'SI').length, hN = todo.filter(x => x.viene === 'NO').length;
   const p = bp && bp.p, dsp = dispDe(p, h.fecha);
-  const waTxt = waLink(tel) + '?text=' + encodeURIComponent('Hola ' + (h.nombre.split(',')[1] || h.nombre).trim().split(' ')[0] + ', te esperamos el ' + largo(h.fecha).toLowerCase() + ' para ' + h.area.toLowerCase() + '. ¿Nos confirmas que vienes? Gracias.');
   let parejaTxt = '';
   if (pareja) {
     const en = asignadoEn(pareja.p.nombre, h.fecha);
@@ -1576,8 +1602,8 @@ function vFicha(id, desk) {
       '<div class="two">' + (bp ? '<button class="btn" onclick="comentarioDlg(\'' + esc(h.id) + '\')">Comentario</button>' : '<button class="btn" disabled>Comentario</button>') +
         '<button class="btn" onclick="notaDlg(\'' + esc(h.id) + '\')">Nota del día</button></div>' +
       '<div class="two">' +
-        (tel ? '<a class="btn" href="tel:' + esc(telDig(tel)) + '">' + ICON.phone + 'Llamar</a><a class="btn" href="' + esc(waTxt) + '" target="_blank" rel="noopener">' + ICON.wa + 'WhatsApp</a>'
-             : '<button class="btn" disabled>Sin teléfono</button><button class="btn" disabled>WhatsApp</button>') +
+        (tel ? '<a class="btn" href="tel:' + esc(telDig(tel)) + '">' + ICON.phone + 'Llamar</a>'
+             : '<button class="btn" disabled>Sin teléfono</button>') + '<button class="btn" onclick="waDlg(\'' + esc(h.id) + '\')">' + ICON.wa + 'WhatsApp</button>' +
       '</div>' +
       '<div class="stack">' +
         '<button class="btn pri" onclick="abrirMover(\'' + esc(h.id) + '\')">Mover a otra área o día</button>' +
