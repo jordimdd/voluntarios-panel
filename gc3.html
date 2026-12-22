@@ -1643,9 +1643,21 @@ function waDlg(id, elegido) {
     '<label class="lab" for="wa-n">TELÉFONO</label><input class="inp" id="wa-n" type="tel" value="' + esc(tel) + '" placeholder="600 000 000" oninput="waRef()">' +
     (anulado(h) ? '<button class="btn" onclick="elegirTexto(\'' + esc(id) + '\')">‹ Elegir otro texto</button>' : '') +
     '<label class="lab" for="wa-t">MENSAJE</label><textarea class="inp" id="wa-t" style="min-height:230px" oninput="waRef()">' + esc(waMensaje(h)) + '</textarea>' +
-    '<a class="btn pri" id="wa-app" target="_blank" rel="noopener">' + ICON.wa + 'Abrir en la aplicación</a><a class="btn" id="wa-web" target="_blank" rel="noopener">Abrir en WhatsApp Web</a>');
+    '<a class="btn pri" id="wa-app" onclick="waAbierto(\'' + esc(id) + '\')" target="_blank" rel="noopener">' + ICON.wa + 'Abrir en la aplicación</a><a class="btn" id="wa-web" onclick="waAbierto(\'' + esc(id) + '\')" target="_blank" rel="noopener">Abrir en WhatsApp Web</a>');
   waRef();
 }
+// Al abrir WhatsApp se cierra el mensaje y se pregunta si se ha enviado (el panel no puede saberlo)
+function waAbierto(id) {
+  const b = { tel: val('wa-n'), txt: document.getElementById('wa-t').value };
+  setTimeout(() => {      // deja que el enlace se abra antes de cambiar la pantalla
+    const h = huecoDe(id); if (!h) { cerrarHoja(); return; }
+    S.waBorrador = b;
+    abrirHoja(cab('¿Has enviado el mensaje?') + '<span class="sub">WhatsApp a ' + esc(h.nombre) + ' · ' + esc(largo(h.fecha)) + '</span>' +
+      '<button class="btn pri" onclick="waEnviado(\'' + esc(id) + '\')">' + (anulado(h) ? 'Sí, enviado: quitar de este día…' : 'Sí, enviado') + '</button><button class="btn" onclick="waVolver(\'' + esc(id) + '\')">No, volver al mensaje</button>');
+  }, 300);
+}
+function waEnviado(id) { const h = huecoDe(id); if (h && anulado(h)) noVieneDlg(id); else cerrarHoja(); }
+function waVolver(id) { const b = S.waBorrador; waDlg(id, true); if (b) { document.getElementById('wa-n').value = b.tel; document.getElementById('wa-t').value = b.txt; waRef(); } }
 function waRef() {
   let d = val('wa-n').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 9) d = '34' + d;
   const ok = d.length >= 10, q = 'phone=' + d + '&text=' + encodeURIComponent(val('wa-t'));
