@@ -247,6 +247,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 
   /* ---------- utilidades ---------- */
   const t = v => (v === null || v === undefined) ? '' : String(v).trim();
+  // Excel toma por fórmula un texto que empieza por + - = @ (p. ej. «+34 600 …») y rechaza toda la escritura: con ' delante lo guarda como texto
+  const comoTexto = v => typeof v === 'string' && /^\s*[=+\-@]./.test(v) ? "'" + v : v;
   const norm = s => t(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ');
   function colL(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = COLS[m] + s; n = Math.floor((n - 1) / 26); } return s; }
   const dir = (c, r) => colL(c) + r;
@@ -511,7 +513,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   async function escribir(cambios) {
     if (!cambios.length) return;
     await Excel.run(async ctx => {
-      cambios.forEach(c => { ctx.workbook.worksheets.getItem(c.h).getRange(c.a).values = [[c.v]]; });
+      cambios.forEach(c => { ctx.workbook.worksheets.getItem(c.h).getRange(c.a).values = [[comoTexto(c.v)]]; });
       await ctx.sync();
     });
   }
@@ -971,7 +973,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         q.forEach(({ ws, r }) => {
           let i = r.values.findIndex(v => norm(v[0]) === norm(nombre));
           if (i < 0) i = r.values.findIndex(v => !t(v[0]) && !t(v[1]));
-          if (i >= 0) ws.getRange('AL' + (FILA0 + i) + ':AM' + (FILA0 + i)).values = [[nombre, t(texto).slice(0, 300)]];
+          if (i >= 0) ws.getRange('AL' + (FILA0 + i) + ':AM' + (FILA0 + i)).values = [[nombre, comoTexto(t(texto).slice(0, 300))]];
         });
         await ctx.sync();
       });
@@ -1132,7 +1134,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { slots: slots.map(k => ({ k, txt: nomSlot(k) })), personas, iguales, yaVistos, raros };
     },
     guardarLista: (personas, slots) => operar([], async L => {
-      const cab = L.vol ? L.vol[0].map(t) : [];
+      const cab = L.vol && L.vol.some(f => f.some(x => t(x))) ? L.vol[0].map(t) : [];
       CAB_VOL.forEach(k => { if (!cab.some(c => norm(c) === norm(k))) cab.push(k); });
       const ix = k => cab.findIndex(c => norm(c) === norm(k)), viejo = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
       const out = (L.vol || []).slice(1).filter(r => r.some(x => t(x))).map(r => cab.map((_, i) => r[i] === undefined ? '' : r[i]));
@@ -1150,7 +1152,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await Excel.run(async ctx => {
         let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_VOL); await ctx.sync();
         if (ws.isNullObject) ws = ctx.workbook.worksheets.add(HOJA_VOL);
-        ws.getRange('A1:' + colL(cab.length) + (out.length + 1)).values = [cab].concat(out);
+        ws.getRange('A1:' + colL(cab.length) + (out.length + 1)).values = [cab].concat(out.map(f => f.map(comoTexto)));
         ws.getRange('A1:' + colL(cab.length) + '1').format.font.bold = true;
         await ctx.sync();
       });
@@ -1972,6 +1974,8 @@ function pintarAsi() {
 }
 function guardarAsi() { const d = ASI.dias.filter(x => x.usar), v = ASI.vacios.filter(x => x.usar).map(x => x.fecha); ASI = null; cerrarHoja(); llamar('guardarAsistencias', [d, v]).catch(() => {}); }
 let IMP = null;
+// Quita el autor de una nota de Excel. Google añade además una cabecera: «======», «ID#…» y «Autor (fecha)»
+const textoNota = x => { const s = String(x || '').replace(/\r/g, ''); return /^ID#/m.test(s) ? s.replace(/^[=-]{4,}[ \t]*$/gm, '').replace(/^ID#.*\n[^\n]*\(\d{4}-\d\d-\d\d[^)\n]*\)[ \t]*$/gm, '') : s.replace(/^[^\n:]{3,40}:\s*/, ''); };
 const chipDia = (v, fn, txt) => { const no = /^no\b/i.test(v || ''); return '<button class="optday" style="flex:1;padding:0;' + (v ? 'color:#fff;border-color:transparent;background:' + (no ? 'var(--bad)' : 'var(--ok)') : '') + '" onclick="' + fn + '">' + txt.toUpperCase() + '</button>'; };
 function pintarRepes() {
   const top = (document.querySelector('.sheet') || {}).scrollTop || 0, P = IMP.personas, dudas = P.map((d, i) => i).filter(i => P[i].tipo), sinSexo = P.map((d, i) => i).filter(i => !P[i].sexoSeguro), com = P.map((d, i) => i).filter(i => P[i].o.Comentario && !P[i].tipo);
@@ -2002,7 +2006,7 @@ function importarArchivo(cod, input) {
     const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true });
     // notas que el equipo pone en las celdas («21.12 - confirmado»)
     const r0 = XLSX.utils.decode_range(ws['!ref']).s.r; let hay = false;
-    Object.keys(ws).forEach(a => { if (a[0] === '!' || !ws[a].c) return; const f = filas[XLSX.utils.decode_cell(a).r - r0], x = ws[a].c.map(c => String(c.t || '').replace(/^[^\n:]{3,40}:\s*/, '')).join(' ').replace(/\s+/g, ' ').trim(); if (f && x) { f.nota = (f.nota ? f.nota + ' · ' : '') + x; hay = true; } });
+    Object.keys(ws).forEach(a => { if (a[0] === '!' || !ws[a].c) return; const f = filas[XLSX.utils.decode_cell(a).r - r0], x = ws[a].c.map(c => textoNota(c.t)).join(' ').replace(/\s+/g, ' ').trim(); if (f && x) { f.nota = (f.nota ? f.nota + ' · ' : '') + x; hay = true; } });
     if (hay) { const n = Math.max.apply(null, filas.map(f => f.length)); filas.forEach((f, i) => { f[n] = i ? f.nota || '' : 'Nota equipo'; }); }
     return VOL_API.analizarLista(filas).then(a => { S.guardando = false; pintarOverlay(); IMP = a; pintarRepes(); });
   }).catch(e => { S.guardando = false; pintarOverlay(); falloArchivo(e); });
