@@ -1154,7 +1154,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       todas.forEach(b => b.gente.forEach(p => {
         if (p.parejaNombre && filasDe(dd.d, p).length) conyuge[norm(p.parejaNombre)] = 1;
       }));
-      const cand = [], haySemana = todas.some(b => b.gente.some(p => Object.keys(p.fechas || {}).some(f => lunesDe(f) === lunesDe(fecha) && !esAviso(p.fechas[f]))));
+      const cand = [];
       const sabe = p => p.areas && p.areas.split(/[,;\/]/).map(norm).some(o => o.length > 3 && (norm(area).indexOf(o) >= 0 || o.indexOf(norm(area)) >= 0));
       let conSexo = 0;
       const vistos = {};
@@ -1167,7 +1167,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         if (filasDe(dd.d, p).length) return;
         if (norm(p.disponible) === 'no') return;
         const { info, hoy } = dispEn(p, fecha);
-        if (info ? !hoy || /^no\b/i.test(hoy) : haySemana) return;      // con respuestas de esa semana, solo cuenta quien ha dicho que puede
+        if (!info || !hoy || /^no\b/i.test(hoy)) return;      // solo cuenta quien ha dicho que puede ese día
         const v = vecesDe(p);
         if (soloNuevos && (p.dias || v)) return;
         vistos[kv] = 1;
@@ -1177,7 +1177,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       // orden: cónyuges de quien ya viene · su oficio es este · nunca ha venido · con disponibilidad indicada · menos días · menos veces puesto
       cand.sort((x, y) => x.cy - y.cy || x.sabe - y.sabe || (x.a ? 1 : 0) - (y.a ? 1 : 0) || x.sinInfo - y.sinInfo || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
       const elegidos = cand.filter(c => c.sexo === 'H').slice(0, nH).concat(cand.filter(c => c.sexo === 'M').slice(0, nM));
-      if (!elegidos.length) throw new Error('No hay nadie disponible ese día que cumpla lo pedido.');
+      if (!elegidos.length) throw new Error('Nadie de la lista importada que cumpla lo pedido ha dicho que puede ese día.');
       let x = { sem: dd.sem, d: dd.d, f };
       let vacs = f.plazas.filter(p => p.vacante && catDe(p) === 'v');
       if (vacs.length < elegidos.length) {
@@ -1484,7 +1484,7 @@ const S = {
   fecha: null,          // día seleccionado (yyyy-mm-dd)
   vista: 'hoy',         // hoy | semana | comova | buscar
   pila: [],             // pantallas apiladas: {t:'area',fecha,area} | {t:'ficha',id} | {t:'anadir',fecha,area,huecoId}
-  bolsaTab: 0,
+  bolsaTab: 0, verAntes: false,
   q: '',
   qBuscar: '',
   deskSel: null,        // {fecha, area} en ordenador
@@ -1594,8 +1594,9 @@ function resumenDia(f) {
 // mismo nombre con dos números: dos personas. En la columna BA a veces hay un correo o una nota
 const nUI = v => /^(\d+|a\d+)$/i.test(String(v || '').trim()) ? String(v).trim().toUpperCase() : '';
 const otroNum = (a, b) => !!(nUI(a) && nUI(b)) && nUI(a) !== nUI(b);
+const mismaPers = (n1, b1, n2, b2) => (norm(n1) === norm(n2) && !otroNum(b1, b2)) || (!!nUI(b1) && nUI(b1) === nUI(b2) && norm(n1).split(/[\s,]+/).some(x => x && norm(n2).split(/[\s,]+/).indexOf(x) >= 0));      // mismo número con el nombre escrito de otra forma: la misma
 function bolsaDe(nombre, ba) {
-  for (const b of S.data.bolsas) { const p = b.gente.find(g => norm(g.nombre) === norm(nombre) && !otroNum(g.ba, ba)); if (p) return { b, p }; }
+  for (const b of S.data.bolsas) { const p = b.gente.find(g => mismaPers(g.nombre, g.ba, nombre, ba)); if (p) return { b, p }; }
   return null;
 }
 function parejaDe(p) {
@@ -1606,7 +1607,7 @@ function parejaDe(p) {
   }
   return p.parejaNombre ? { b: null, p: { nombre: p.parejaNombre } } : null;
 }
-function asignadoEn(nombre, f, ba) { return S.data.huecos.find(h => h.fecha === f && norm(h.nombre) === norm(nombre) && !otroNum(h.ba, ba)); }
+function asignadoEn(nombre, f, ba) { return S.data.huecos.find(h => h.fecha === f && h.nombre && mismaPers(h.nombre, h.ba, nombre, ba)); }
 function hoyIso() { return S.data.ahora.slice(0,10); }
 function fechaInicial() {
   const fs = fechas(); const hoy = hoyIso();
@@ -2235,20 +2236,24 @@ function vAnadir(ctx, desk) {
   const x = resumenArea(f, a);
   const b = S.data.bolsas[S.bolsaTab];
   const q = norm(S.q);
-  const filas = b.gente.filter(p => !q || norm(p.nombre + ' ' + p.ba + ' ' + p.areas + ' ' + p.notas).indexOf(q) >= 0).map(p => {
+  const filas0 = b.gente.map(p => {
     const en = asignadoEn(p.nombre, f, p.ba);
     const dd = dispDe(p, f);
     const noDisp = norm(p.disponible) === 'no' || /^no\b/i.test(dd) || ((dispSemana(p, f) || hayDisp(p)) && !dd);
     return { p, en, noDisp, dd, orden: en ? 2 : (noDisp ? 3 : (dd ? 0 : 1)) };
   }).sort((u, v) => u.orden - v.orden || u.p.nombre.localeCompare(v.p.nombre, 'es'));
-  const rows = filas.map(r => {
+  const filas = filas0.filter(({ p }) => !q || norm(p.nombre + ' ' + p.ba + ' ' + p.areas + ' ' + p.notas).indexOf(q) >= 0);
+  // En las listas de no profesionales salen solo quienes han dicho que pueden ese día. Haber venido otras semanas no cuenta: esos van aparte, por si se les quiere invitar
+  const esVol = b.codigo !== 'P', puede = r => r.orden === 0, antes = r => r.p.dias > 0 && r.orden !== 0 && r.orden !== 2 && !r.noDisp;
+  const nPueden = esVol ? filas0.filter(puede).length : 0, nAntes = esVol ? filas0.filter(antes).length : 0;
+  const rows = filas.filter(r => q || !esVol || (S.verAntes ? antes(r) : puede(r))).map(r => {
     const p = r.p;
     const meta = [p.local, p.ba ? 'BA ' + p.ba : '', p.areas, p.dias ? p.dias + (p.dias === 1 ? ' día' : ' días') + ' en el proyecto' : 'no ha venido nunca'].filter(Boolean).join(' · ');
     let avail, col, btn;
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button>'; }
     else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
-    else { avail = (r.dd ? 'Disponible ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = 'var(--ok)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
     return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span><span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
   }).join('');
@@ -2258,18 +2263,34 @@ function vAnadir(ctx, desk) {
       '<div style="flex:1"><h1 style="font-size:19px">Añadir a ' + esc(a) + '</h1><span class="sub">' + esc(largo(f)) + ' · ' + falta + '</span></div></div>' +
     '<div class="tabs2" role="tablist" aria-label="Bolsa">' + S.data.bolsas.map((bb, i) => '<button role="tab" class="' + (i === S.bolsaTab ? 'on' : '') + '" onclick="S.bolsaTab=' + i + ';pintar()">' + esc(bb.titulo) + '</button>').join('') + '</div>' +
     '<label class="search">' + ICON.search16 + '<input id="qb" aria-label="Buscar en la bolsa" placeholder="Nombre, BA o especialidad" value="' + esc(S.q) + '" oninput="S.q=this.value;pintar()"></label>' +
-    '<span class="sub">Pestaña ' + esc(b.titulo) + ' · primero los disponibles ese día</span></header>' +
-    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">No hay nadie en esta bolsa con ese filtro.</p>') + '</div>';
+    (esVol ? '<div class="tabs2" style="grid-template-columns:1fr 1fr" aria-label="Quién sale en la lista"><button class="' + (S.verAntes ? '' : 'on') + '" onclick="S.verAntes=false;S.q=\'\';pintar()">Pueden ese día (' + nPueden + ')</button><button class="' + (S.verAntes ? 'on' : '') + '" onclick="S.verAntes=true;S.q=\'\';pintar()">Vinieron antes (' + nAntes + ')</button></div><button class="btn" onclick="otroDlg()">+ Escribir nombre o número</button>' : '') +
+    '<span class="sub">' + (q ? 'Busco en todos: lista importada y semanas anteriores' : !esVol ? b.gente.length + ' personas · primero las disponibles ese día' : S.verAntes ? 'Vinieron otras semanas. No han dicho que puedan ese día: pregúntales antes' : 'De la lista importada: han dicho que pueden y aún no están puestos') + '</span></header>' +
+    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">' + (q || !esVol ? 'No hay nadie con ese filtro.' : S.verAntes ? 'No hay nadie más de otras semanas.' : 'Nadie de la lista importada ha dicho que puede ese día, o ya están todos puestos.') + '</p>') + '</div>';
 }
 function ctxAnadir() { return S.pila[S.pila.length - 1]; }
-function asignarP(tab, key) {
+// Alguien que no está en la lista: se escribe el nombre o el número; si el número ya es conocido, manda el nombre que hay en el Excel
+function otroDlg() {
+  abrirHoja(cab('Añadir a otra persona') + '<span class="sub">Para quien lo ha pedido directamente o ya habéis hablado. Si ya ha venido, basta con el número.</span>' +
+    '<label class="lab" for="ot-n">NOMBRE</label><input class="inp" id="ot-n" placeholder="Apellidos, Nombre" value="' + (/\d/.test(S.q) ? '' : esc(S.q)) + '"><label class="lab" for="ot-b">NÚMERO DE BUILDER</label><input class="inp" id="ot-b" placeholder="1234567 o A123456" value="' + (/\d/.test(S.q) ? esc(S.q) : '') + '">' +
+    '<button class="btn pri" onclick="otroOk()">Añadir</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function otroOk() {
+  const ctx = ctxAnadir(), ba = val('ot-b').toUpperCase().replace(/\s/g, ''), nombre = val('ot-n').trim().replace(/\s+/g, ' ');
+  if (ba && !/^(\d{7}|A\d{5,8})$/.test(ba)) { toast('El número no parece correcto: son 7 cifras, o una A y sus cifras.', true); return; }
+  const todos = [].concat(...S.data.bolsas.map(b => b.gente.map(p => ({ p, codigo: b.codigo })))), x = (ba && todos.find(y => String(y.p.ba).toUpperCase() === ba)) || (nombre && todos.find(y => mismaPers(y.p.nombre, y.p.ba, nombre, ba)));
+  if (!x && !nombre) { toast('No conozco ese número. Escribe también el nombre.', true); return; }
+  const p = x ? x.p : { id: '', nombre, ba, tel: '', local: '' }, en = asignadoEn(p.nombre, ctx.fecha, p.ba);
+  if (en) { toast(p.nombre + ' ya está ese día en ' + en.area + '.', true); return; }
+  cerrarHoja(); asignarPer(p, x ? x.codigo : S.data.bolsas[S.bolsaTab].codigo);
+}
+function asignarP(tab, key) { asignarPer(S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key), S.data.bolsas[tab].codigo); }
+function asignarPer(p, codigo) {
   const ctx = ctxAnadir();
-  const p = S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key);
-  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.local, codigo: S.data.bolsas[tab].codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
+  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.local, codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
   const v = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre && (!ctx.huecoId || h.id === ctx.huecoId)) || huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
   if (v) { hacer(v.id).catch(()=>{}); return; }
   // Sin vacante: se crea un hueco y se ocupa
-  const tipo = S.data.bolsas[tab].codigo === 'P' ? 'P' : 'NP';
+  const tipo = codigo === 'P' ? 'P' : 'NP';
   llamar('anadirHueco', [ctx.fecha, ctx.area, tipo, p.local || 'A2']).then(() => {
     const nv = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
     if (nv) return hacer(nv.id);
