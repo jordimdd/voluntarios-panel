@@ -793,18 +793,22 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const antes = Math.max(dv.values.length, 2);
     const n = filas.length;
     const tope = Math.max(2000, n + 1);
+    const conM = !!t((dv.values[0] || [])[12]); // «Únicos Local/A2»: la usan las tablas dinámicas de Totales; no todos los libros la tienen
     await Excel.run(async ctx => {
       const ws = ctx.workbook.worksheets.getItem(HOJA_DV);
-      if (antes > n + 1) ws.getRange('A' + (n + 2) + ':L' + antes).clear('Contents');
+      if (antes > n + 1) ws.getRange('A' + (n + 2) + (conM ? ':M' : ':L') + antes).clear('Contents');
       if (n) {
         ws.getRange('A2:I' + (n + 1)).values = filas;
-        const fj = [], fk = [];
+        // J vale 1 si hay una persona y 0 si está vacante: de ella salen «Turnos cubiertos» y la cobertura de Totales
+        const fj = [], fk = [], fm = [];
         for (let i = 2; i <= n + 1; i++) {
-          fj.push(['=IF(F' + i + '="", "", IF(F' + i + '="Vacante", 1, 1 / COUNTIF($F$2:$F$' + tope + ', F' + i + ')))']);
-          fk.push(['=IF(E' + i + '="L",1,"")', '=IF(E' + i + '="A2",1,"")']);
+          fj.push(['=IF(OR(TRIM(F' + i + ')="",TRIM(F' + i + ')="Vacante"),0,1)']);
+          fk.push(['=IF(AND(J' + i + '=1,E' + i + '="L"),1,"")', '=IF(AND(J' + i + '=1,E' + i + '="A2"),1,"")']);
+          fm.push(['=IF(J' + i + '=1,1/COUNTIFS($F$2:$F$' + tope + ',F' + i + ',$E$2:$E$' + tope + ',E' + i + '),0)']);
         }
         ws.getRange('J2:J' + (n + 1)).formulas = fj;
         ws.getRange('K2:L' + (n + 1)).formulas = fk;
+        if (conM) ws.getRange('M2:M' + (n + 1)).formulas = fm;
       }
       // Amplía a 2000 filas las fórmulas de resumen (N2, P2, R2, T2) que llegaban solo a 200
       const res = ws.getRange('N2:T2'); res.load('formulas'); await ctx.sync();
