@@ -2162,6 +2162,31 @@ function moverAquiOk(huecoId) {
 }
 
 /* ---------- Buscar ---------- */
+// Disponibilidad de hoy en adelante que ha enviado una persona, para verla al buscarla
+function dispFuturaHtml(p) {
+  const hoy = hoyIso(), fe = (p && p.fechas) || {}, ks = Object.keys(fe).sort(), fut = ks.filter(f => f >= hoy);
+  const no = v => /^no\b/i.test(v), dia = f => DIASL[fD(f).getDay()].slice(0, 3).toLowerCase() + ' ' + corto(f), matiz = v => /entero|todo|^s[ií]$/i.test(v) ? '' : ' · ' + v;
+  const si = fut.filter(f => fe[f] !== '-' && !no(fe[f])), avi = fut.filter(f => /^no \(avis/i.test(fe[f]));
+  const sem = ((p && p.disp) || []).map((v, i) => v && !no(v) ? DIASL[i].toLowerCase() + matiz(v) : '').filter(Boolean);
+  const tags = si.map(f => { const en = asignadoEn(p.nombre, f, p.ba); return '<span class="tag">' + esc(dia(f) + matiz(fe[f])) + (en && !anulado(en) ? ' · ya en ' + esc(en.area) : '') + '</span>'; }).join('');
+  const nota = (x, col) => '<span class="sub" style="color:var(--' + col + ')">' + x + '</span>';
+  let r = '';
+  if (si.length) r += nota('Puede venir estos días:', 'ok') + '<div class="tags" style="flex-wrap:wrap">' + tags + '</div>';
+  if (sem.length) r += nota((si.length ? 'Las demás semanas' : 'Cada semana') + ' puede: ' + esc(sem.join(', ')), 'ok');
+  if (!si.length && !sem.length) {
+    const ult = ks.filter(f => avi.indexOf(f) < 0).pop();
+    if (fut.length > avi.length) r += nota('Ha respondido hasta el ' + corto(ult) + ', pero no puede ningún día desde hoy.', 'warn');
+    else r += nota('No ha enviado disponibilidad de hoy en adelante.' + (ult && ult < hoy ? ' La última llegaba hasta el ' + corto(ult) + '.' : ''), 'warn');
+  }
+  if (avi.length) r += nota('Avisó de que no puede: ' + avi.map(dia).join(', '), 'bad');
+  return '<div class="stack" style="gap:6px"><span class="lab">DISPONIBILIDAD DESDE HOY</span>' + r + '</div>';
+}
+// Si dos personas se llaman igual, una disponibilidad por cada número
+function dispDeNombre(n, hs) {
+  const ps = [...new Set(hs.map(h => persona(h.nombre, h.ba)))];
+  if (hs.every(h => h.gc) && !(ps[0] && (hayDisp(ps[0]) || Object.keys(ps[0].fechas || {}).length))) return '';      // los miembros del GC3 no mandan disponibilidad
+  return ps.map(p => (ps.length > 1 ? '<span class="sub">' + (p && p.ba ? 'BA ' + esc(p.ba) : 'Sin número') + '</span>' : '') + dispFuturaHtml(p)).join('');
+}
 function vBuscar() {
   const q = norm(S.qBuscar);
   let res = '';
@@ -2172,9 +2197,9 @@ function vBuscar() {
     S.data.bolsas.forEach(b => b.gente.forEach(p => { if (norm(p.nombre).indexOf(q) >= 0 && !porPersona[p.nombre]) bolsa.push({ b, p }); }));
     res = Object.keys(porPersona).sort((a,b)=>a.localeCompare(b,'es')).map(n => {
       const hs = porPersona[n].sort((a,b)=>a.fecha.localeCompare(b.fecha));
-      return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n) + '</h2></div>' +
-        '<div class="stack">' + hs.map(h => '<button class="opt" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span>' + esc(largo(h.fecha)) + '</span><span style="font-weight:600">' + esc(h.area) + (h.viene === 'NO' ? ' · fiesta' : '') + '</span></button>').join('') + '</div></div>';
-    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span></div>' +
+      return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n) + '</h2></div>' + dispDeNombre(n, hs) +
+        '<div class="stack"><span class="lab">DÍAS EN LA PLANIFICACIÓN</span>' + hs.map(h => '<button class="opt" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span>' + esc(largo(h.fecha)) + '</span><span style="font-weight:600">' + esc(h.area) + (h.viene === 'NO' ? ' · fiesta' : '') + '</span></button>').join('') + '</div></div>';
+    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span>' + (x.b.codigo === 'GC' && !hayDisp(x.p) && !Object.keys(x.p.fechas || {}).length ? '' : dispFuturaHtml(x.p)) + '</div>' +
       (x.p.tel ? '<a class="btn" href="tel:' + esc(telDig(x.p.tel)) + '" aria-label="Llamar">' + ICON.phone + '</a>' : '') + '</div>').join('');
     if (!res) res = '<p class="note">Nadie coincide con «' + esc(S.qBuscar) + '».</p>';
   } else res = '<p class="note">Escribe al menos dos letras del nombre.</p>';
