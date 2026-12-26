@@ -366,18 +366,40 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   function range(a, b) { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; }
 
   function leerApp(h) {
-    const app = { filas: {}, cfg: {}, n: 0 };
+    const app = { filas: {}, cfg: {}, tels: [], n: 0 };
     if (!h || !h.values.length) return app;
     h.values.forEach((r, i) => {
       if (i === 0) return;
       const k = t(r[0]);
       if (!k) return;
       if (k.indexOf('cfg:') === 0) app.cfg[k.slice(4)] = t(r[1]);
+      else if (k.indexOf('tel:') === 0) app.tels.push(leerTel(r[1]));
       else app.filas[k] = { asis: t(r[1]), notas: t(r[2]), estado: t(r[3]), aviso: t(r[4]) };
     });
     app.n = h.values.length;
     return app;
   }
+
+  /* ---------- teléfonos escritos a mano: en _App, clave «tel:…» y valor «número|teléfono|nombre» ---------- */
+  const telOk = x => { const n = t(x).replace(/\D/g, '').length; return n >= 9 && n <= 15; };
+  const claveTel = p => 'tel:' + (numDe(p.ba) || claveNombre(p.nombre));
+  const leerTel = v => { const x = t(v).split('|'); return { ba: x[0], tel: x[1] || '', nombre: x.slice(2).join('|') }; };
+  const ponTel = (p, tel) => [numDe(p.ba), t(tel).replace(/[^\d+]/g, ''), t(p.nombre)].join('|');
+  // Por número si los dos lo tienen; si no, por nombre completo. Si dos personas se llaman igual y no se sabe cuál es, ninguno
+  function elegirTel(xs, p) {
+    const n = numDe(p.ba), k = claveNombre(p.nombre), m = xs.filter(x => n && numDe(x.ba) ? n === numDe(x.ba) : claveNombre(x.nombre) === k), porN = m.filter(x => n && numDe(x.ba));
+    if (porN.length) return porN[porN.length - 1].tel;
+    return new Set(m.map(x => x.tel)).size === 1 ? m[0].tel : '';
+  }
+  // Los escritos a mano en la columna Teléfono de las semanas: sirven también para los demás días; manda el último
+  function telsSemanas(L) {
+    if (!L.telsSem) { const o = {}; L.semanas.forEach(s => s.dias.forEach(d => d.franjas.forEach(f => f.plazas.forEach(p => { if (!esVacante(p.nombre) && telOk(p.tel)) o[claveTel(p)] = { ba: p.ba, tel: p.tel, nombre: p.nombre }; })))); L.telsSem = Object.values(o); }
+    return L.telsSem;
+  }
+  const telDe = (L, p) => elegirTel(L.app.tels, p) || elegirTel(telsSemanas(L), p);
+  // El de la lista importada manda sobre el escrito a mano
+  const telLista = (bolsas, p) => elegirTel([].concat(...bolsas.map(b => b.gente.filter(g => g.telLista))), p);
+  function completarTels(L, bolsas) { bolsas.forEach(b => b.gente.forEach(p => { if (!p.telLista) p.tel = telDe(L, p) || p.tel; })); return bolsas; }
 
   /* ---------- modelo para la interfaz ---------- */
   const idDe = (sem, d, p) => encodeURIComponent([sem.nombre, p.r, d.b, esVacante(p.nombre) ? '' : norm(p.nombre)].join('|')).replace(/'/g, '%27');
@@ -431,7 +453,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           comentario: g(r, 'Comentario'), disp: [''].concat(DISP.map(k => g(r, k)))
         }));
       }
-      gente.forEach(p => { conocidos.push(p); });
+      gente.forEach(p => { p.telLista = !!p.tel; conocidos.push(p); });
       return { codigo: b.codigo, titulo: b.titulo, hoja: b.hoja, gente, existe: !!h };
     });
     // Personas que aparecen en las semanas y no están en ninguna lista: se añaden a su bolsa (P o NP)
@@ -457,9 +479,14 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     vinieron(L).forEach(v => { const q = todos.find(p => mismo(p, v)); if (q) q.dias++; });
     { const v = {}; todos.forEach(p => { const k = claveNombre(p.nombre); (v[k] = v[k] || []).push(p); }); Object.values(v).filter(a => a.length > 1).forEach(a => a.forEach((p, i) => { p.id = p.id || 'n' + numDe(p.ba) + '-' + i; })); }
     bolsas.forEach(b => b.gente.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
-    return bolsas;
+    return completarTels(L, bolsas);
   }
 
+  // Teléfono de cada persona puesta que no lo tiene en su fila: el de la lista o, si no, el escrito a mano
+  function telsHuecos(L, bolsas, huecos) {
+    const memo = {};
+    huecos.forEach(h => { if (!h.nombre || h.tel) return; const k = numDe(h.ba) + '|' + h.nombre; if (memo[k] === undefined) memo[k] = telLista(bolsas, h) || telDe(L, h); h.tel = memo[k]; });
+  }
   function datos(L) {
     const huecos = [], areas = [];
     let orden = 0;
@@ -482,6 +509,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     }));
     const proyecto = (L.semanas.find(s => s.proyecto) || {}).proyecto || 'Voluntarios';
     const bolsas = leerBolsas(L);
+    telsHuecos(L, bolsas, huecos);
     return {
       proyecto, usuario: '', ahora: ahora(), huecos, areas, bolsas,
       config: { patron: PATRONES[L.app.cfg.PatronSemana] ? L.app.cfg.PatronSemana : 'L-V', auto: false, excel: true, msg: { obra: L.app.cfg.MsgObra || '', quien: L.app.cfg.MsgQuien || '', firma: L.app.cfg.MsgFirma || '' },
@@ -942,12 +970,26 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 
     quitarDelDia: (id, deja) => operar(async L => { const x = buscar(L, id); await quitarDia(L, x, deja !== false, true); return { totales: true }; }),
 
+    // Teléfono escrito en la ventana de WhatsApp: se guarda si no viene ya de la lista
+    guardarTel: (id, tel) => operar(async L => {
+      const x = buscar(L, id);
+      if (!telOk(tel)) return {};
+      if (telLista(leerBolsas(L), x.p)) return { msg: 'El teléfono de ' + x.p.nombre + ' viene de la lista importada: cámbialo allí para que quede guardado.' };
+      const viejo = elegirTel(L.app.tels, x.p), solo = y => t(y).replace(/\D/g, '');
+      if (x.p.tel && !viejo) return { msg: 'El teléfono de ' + x.p.nombre + ' está escrito en la hoja de la semana: cámbialo allí para que quede guardado.' };
+      await appSet(L, { [claveTel(x.p)]: { asis: ponTel(x.p, tel) } });
+      // corrige también las filas que llevaban el número anterior
+      if (viejo) await escribir([].concat(...L.semanas.map(s => [].concat(...s.dias.map(d => [].concat(...filasDe(d, x.p).filter(q => solo(q.p.tel) && solo(q.p.tel) === solo(viejo)).map(q => celdasPlaza(s, d, q.p, { tel: t(tel).replace(/[^\d+]/g, '') }))))))));
+      return { msg: 'Teléfono de ' + x.p.nombre + ' guardado' };
+    }),
+
     asignar: (id, persona) => operar(async L => {
       const x = buscar(L, id);
       if (!esVacante(x.p.nombre)) throw new Error('Ese hueco ya está ocupado por ' + x.p.nombre + '. Pulsa ⟳.');
       if (filasDe(x.d, persona).length) throw new Error(persona.nombre + ' ya está asignado ese día.');
       await escribir(celdasPlaza(x.sem, x.d, x.p, datosPersona(persona, x.p)));
       const np = notaPista(x.d, persona.nombre, x.p); if (np) await appSet(L, np);
+      if (telOk(persona.telNuevo)) await appSet(L, { [claveTel(persona)]: { asis: ponTel(persona, persona.telNuevo) } });
       await anotarAviso(L, persona, x.d.fecha, false);      // si se le vuelve a poner, el aviso ya no vale
     }),
 
@@ -1849,7 +1891,7 @@ function waDlg(id, elegido) {
   if (!elegido && anulado(huecoDe(id))) { elegirTexto(id); return; }
   const h = S.data.huecos.find(x => x.id === id), tel = h.tel || (persona(h.nombre, h.ba) || {}).tel || '';
   abrirHoja(cab('WhatsApp a ' + esc(h.nombre)) + '<span class="sub">' + esc(largo(h.fecha)) + ' · ' + esc(h.area) + '. Puedes cambiar el texto antes de abrirlo. No se envía nada hasta que pulses enviar en WhatsApp.</span>' +
-    (tel ? '' : '<div class="alert">No tengo su teléfono. Escríbelo aquí, o importa la lista de voluntarios para que salga solo.</div>') +
+    (tel ? '' : '<div class="alert">No tengo su teléfono. Escríbelo aquí y, al abrir WhatsApp, se guardará para la próxima vez.</div>') +
     '<label class="lab" for="wa-n">TELÉFONO</label><input class="inp" id="wa-n" type="tel" value="' + esc(tel) + '" placeholder="600 000 000" oninput="waRef()">' +
     (anulado(h) ? '<button class="btn" onclick="elegirTexto(\'' + esc(id) + '\')">‹ Elegir otro texto</button>' : '') +
     '<label class="lab" for="wa-t">MENSAJE</label><textarea class="inp" id="wa-t" style="min-height:230px" oninput="waRef()">' + esc(waMensaje(h)) + '</textarea>' +
@@ -1861,6 +1903,8 @@ function waAbierto(id) {
   setTimeout(() => {      // deja que el enlace se abra antes de cambiar la pantalla
     const h = huecoDe(id); if (!h) { cerrarHoja(); return; }
     S.waBorrador = b;
+    const n = b.tel.replace(/\D/g, ''), antes = String(h.tel || (persona(h.nombre, h.ba) || {}).tel || '').replace(/\D/g, '');
+    if (n.length >= 9 && n !== antes) llamar('guardarTel', [id, b.tel]).catch(() => {});
     abrirHoja(cab('¿Has enviado el mensaje?') + '<span class="sub">WhatsApp a ' + esc(h.nombre) + ' · ' + esc(largo(h.fecha)) + '</span>' +
       '<button class="btn pri" onclick="waEnviado(\'' + esc(id) + '\')">' + (anulado(h) ? 'Sí, enviado: quitar de este día…' : 'Sí, enviado') + '</button><button class="btn" onclick="waVolver(\'' + esc(id) + '\')">No, volver al mensaje</button>');
   }, 300);
@@ -2271,21 +2315,24 @@ function ctxAnadir() { return S.pila[S.pila.length - 1]; }
 function otroDlg() {
   abrirHoja(cab('Añadir a otra persona') + '<span class="sub">Para quien lo ha pedido directamente o ya habéis hablado. Si ya ha venido, basta con el número.</span>' +
     '<label class="lab" for="ot-n">NOMBRE</label><input class="inp" id="ot-n" placeholder="Apellidos, Nombre" value="' + (/\d/.test(S.q) ? '' : esc(S.q)) + '"><label class="lab" for="ot-b">NÚMERO DE BUILDER</label><input class="inp" id="ot-b" placeholder="1234567 o A123456" value="' + (/\d/.test(S.q) ? esc(S.q) : '') + '">' +
+    '<label class="lab" for="ot-t">TELÉFONO (OPCIONAL)</label><input class="inp" id="ot-t" type="tel" placeholder="600 000 000"><span class="sub">Se guarda en este libro para los WhatsApp.</span>' +
     '<button class="btn pri" onclick="otroOk()">Añadir</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
 }
 function otroOk() {
-  const ctx = ctxAnadir(), ba = val('ot-b').toUpperCase().replace(/\s/g, ''), nombre = val('ot-n').trim().replace(/\s+/g, ' ');
+  const ctx = ctxAnadir(), ba = val('ot-b').toUpperCase().replace(/\s/g, ''), nombre = val('ot-n').trim().replace(/\s+/g, ' '), tel = telDig(val('ot-t')), nTel = tel.replace(/\D/g, '');
   if (ba && !/^(\d{7}|A\d{5,8})$/.test(ba)) { toast('El número no parece correcto: son 7 cifras, o una A y sus cifras.', true); return; }
+  if (val('ot-t') && (nTel.length < 9 || nTel.length > 15)) { toast('El teléfono no parece correcto: revisa las cifras o deja la casilla vacía.', true); return; }
   const todos = [].concat(...S.data.bolsas.map(b => b.gente.map(p => ({ p, codigo: b.codigo })))), x = (ba && todos.find(y => String(y.p.ba).toUpperCase() === ba)) || (nombre && todos.find(y => mismaPers(y.p.nombre, y.p.ba, nombre, ba)));
   if (!x && !nombre) { toast('No conozco ese número. Escribe también el nombre.', true); return; }
   const p = x ? x.p : { id: '', nombre, ba, tel: '', local: '' }, en = asignadoEn(p.nombre, ctx.fecha, p.ba);
   if (en) { toast(p.nombre + ' ya está ese día en ' + en.area + '.', true); return; }
-  cerrarHoja(); asignarPer(p, x ? x.codigo : S.data.bolsas[S.bolsaTab].codigo);
+  if (tel && p.telLista && telDig(p.tel).slice(-9) !== nTel.slice(-9)) { toast('En la lista importada tiene el ' + p.tel + '. Cámbialo allí o deja la casilla vacía.', true); return; }
+  cerrarHoja(); asignarPer(tel && !p.telLista ? Object.assign({}, p, { tel, telNuevo: tel }) : p, x ? x.codigo : S.data.bolsas[S.bolsaTab].codigo);
 }
 function asignarP(tab, key) { asignarPer(S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key), S.data.bolsas[tab].codigo); }
 function asignarPer(p, codigo) {
   const ctx = ctxAnadir();
-  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.local, codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
+  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, tel: p.tel, telNuevo: p.telNuevo, local: p.local, codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
   const v = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre && (!ctx.huecoId || h.id === ctx.huecoId)) || huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
   if (v) { hacer(v.id).catch(()=>{}); return; }
   // Sin vacante: se crea un hueco y se ocupa
