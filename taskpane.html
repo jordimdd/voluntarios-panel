@@ -227,7 +227,6 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   const SEM_RE = /^semana\s*(\d+)\s*$/i;
   const BLOQUES = [2, 10, 18, 26, 34, 42];          // B J R Z AH AP (columna base 1)
   const RANGO = 'A1:AV400';
-  const HOJA_PLANTILLA = 'Plantilla';
   const FIJOS = [{ nombre: 'ADMINISTRACION', filas: 4, re: /^administraci/i }, { nombre: 'SEGURIDAD', filas: 3, re: /^seguridad/i }, { nombre: 'HOGAR', filas: 5, re: /^hogar/i }];
   const esFijo = n => FIJOS.some(f => f.re.test(norm(n)));
   const COLORES = { C: '#D9F2D0', NC: '#FFF2CC', VACANTE: '#D9B3E6' };
@@ -569,9 +568,6 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await ctx.sync();
     });
   }
-  async function borrarFilas(hoja, a, b) {
-    await Excel.run(async ctx => { ctx.workbook.worksheets.getItem(hoja).getRange(a + ':' + b).delete('Up'); await ctx.sync(); });
-  }
 
   // Rehace contadores de oficio, totales, vacantes por día y etiquetas de la primera franja
   async function reescribirFormulas(hoja) {
@@ -637,6 +633,19 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       });
       await ctx.sync();
     });
+  }
+
+  // Columna donde va el nombre del oficio en cabeceras que hoy no lo tienen: el lunes unas veces es la primera del bloque (combinada) y otras la cuarta
+  async function columnasNombre(hoja, xs) {
+    const cols = xs.map(x => x.d.b + x.d.offNombre), ver = xs.map((x, i) => i).filter(i => xs[i].d.k === 0 && xs[i].j > 0);
+    if (!ver.length || !Office.context.requirements.isSetSupported('ExcelApi', '1.13')) return cols;
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(hoja);
+      const ms = ver.map(i => { const m = ws.getRange(dir(xs[i].d.b, xs[i].h)).getMergedAreasOrNullObject(); m.load('address'); return m; });
+      await ctx.sync();
+      ver.forEach((i, y) => { cols[i] = xs[i].d.b + (ms[y].isNullObject ? 3 : 0); });
+    });
+    return cols;
   }
 
   // Elige la franja de un oficio para un día (o null si hay que crear una nueva)
@@ -737,45 +746,6 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       estructura = true;
     }
     throw new Error('No he podido colocar ' + area + '. Revisa la hoja.');
-  }
-
-  // Crea la pestaña "Plantilla" a partir de una semana: sin nombres y solo con Administración, Seguridad y Hogar
-  async function crearPlantilla(base) {
-    await Excel.run(async ctx => {
-      const ws = ctx.workbook.worksheets.getItem(base);
-      const n = ws.copy('End');
-      n.name = HOJA_PLANTILLA;
-      await ctx.sync();
-    });
-    let sem = await leerSemana(HOJA_PLANTILLA);
-    let fr = sem.franjasFilas;
-    const nombreDe = j => { const ns = sem.dias.map(x => x.franjas[j].nombre).filter(Boolean); return ns.length ? ns[0] : ''; };
-    let fijas = FIJOS.map(F => fr.findIndex((f, j) => F.re.test(norm(nombreDe(j)))));
-    if (fijas.some(x => x < 0)) fijas = [fr.length - 3, fr.length - 2, fr.length - 1];
-    // borra de abajo arriba las franjas que no son fijas
-    for (let j = fr.length - 1; j >= 0; j--) if (fijas.indexOf(j) < 0) await borrarFilas(HOJA_PLANTILLA, fr[j].h, ultimaFila(fr[j]));
-    // ajusta el tamaño de las tres fijas (de abajo arriba)
-    for (let x = 2; x >= 0; x--) {
-      sem = await leerSemana(HOJA_PLANTILLA); fr = sem.franjasFilas;
-      const f = fr[x], quiero = FIJOS[x].filas, tiene = f.filas.length;
-      if (tiene < quiero) await insertarFilas(HOJA_PLANTILLA, ultimaFila(f) + 1, quiero - tiene, f.h, ultimaFila(f), false);
-      else if (tiene > quiero) await borrarFilas(HOJA_PLANTILLA, f.filas[quiero], ultimaFila(f));
-    }
-    sem = await leerSemana(HOJA_PLANTILLA); fr = sem.franjasFilas;
-    await Excel.run(async ctx => {
-      const ws = ctx.workbook.worksheets.getItem(HOJA_PLANTILLA);
-      fr.forEach(f => { if (f.filas.length) ws.getRange('B' + f.filas[0] + ':AV' + ultimaFila(f)).clear('Contents'); });
-      await ctx.sync();
-    });
-    const c = [{ h: HOJA_PLANTILLA, a: 'X2', v: '' }, { h: HOJA_PLANTILLA, a: 'AH2', v: '' }];
-    sem.dias.forEach(d => fr.forEach((f, x) => {
-      const fx = d.franjas[x];
-      if (fx.colNombre && fx.colNombre !== d.b + d.offNombre) c.push({ h: HOJA_PLANTILLA, a: dir(fx.colNombre, f.h), v: '' });
-      c.push({ h: HOJA_PLANTILLA, a: dir(d.b + d.offNombre, f.h), v: FIJOS[x].nombre });
-    }));
-    await escribir(c);
-    await reescribirFormulas(HOJA_PLANTILLA);
-    await aplicarFormatos(HOJA_PLANTILLA);
   }
 
   /* ---------- Datos Vertical (se regenera sola) ---------- */
@@ -1056,52 +1026,77 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { msg: viejo + ' ahora es ' + nuevo.toUpperCase() };
     }),
 
+    // Semana nueva: copia entera la última, con todas sus filas y tablas, y solo vacía los datos de los voluntarios.
+    // Se quedan los responsables (R), sin confirmar; las demás plazas pasan a Vacante
     crearSemana: patron => operar(async L => {
       if (!L.semanas.length) throw new Error('No hay ninguna pestaña Semana que copiar.');
       const dias = PATRONES[patron] || PATRONES['L-V'];
       const ult = L.semanas[L.semanas.length - 1];
-      const lunesIso = ult.dias[0].fecha || ult.dias.find(d => d.fecha).fecha;
-      const nuevoLunes = isoASerial(lunesIso) + 7 - (ult.dias[0].fecha ? 0 : 0);
+      const d0 = ult.dias.find(d => d.fecha);
+      if (!d0) throw new Error('No encuentro las fechas de ' + ult.nombre + '.');
+      const nuevoLunes = isoASerial(d0.fecha) - d0.k + 7;
       const n = ult.n + 1, nombre = 'Semana ' + n;
       if (L.hojas.indexOf(nombre) >= 0) throw new Error('Ya existe la pestaña ' + nombre + '.');
-      if (L.hojas.indexOf(HOJA_PLANTILLA) < 0) await crearPlantilla(L.semanas[0].nombre);
+      const ini = new Date(EPOCH + (nuevoLunes + dias[0]) * 86400000), fin = new Date(EPOCH + (nuevoLunes + dias[dias.length - 1]) * 86400000);
+      const f2 = d => d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + String(d.getUTCFullYear()).slice(-2);
+      const c = [{ h: nombre, a: 'B4', v: nuevoLunes }, { h: nombre, a: 'X2', v: n }, { h: nombre, a: 'AH2', v: 'del ' + f2(ini) + ' al ' + f2(fin) }];
+      const S = { nombre }, tachadas = [];
+      const pon = (d, r, p, o) => { const q = {}; Object.keys(o).forEach(x => { if (o[x] !== p[x]) q[x] = o[x]; }); c.push(...celdasPlaza(S, d, { r }, q)); };
+      // cómo queda una plaza en la semana nueva: el responsable sigue; la vacante conserva lo que pide y su nota; el resto se vacía
+      const limpia = (d, p) => {
+        if (!p.pedida) return LIBERAR;
+        const q = { resp: p.resp, tipo: p.tipo, loc: p.loc, nombre: p.nombre, ba: p.ba, tel: p.tel, conf: 'NC' };
+        if (p.vacante) return Object.assign(q, { nombre: 'Vacante', ba: pistaDe(p), tel: '', conf: '' });
+        if (p.resp === 'R') return q;
+        const nota = t(estadoDe(L, ult, d, p).notas);
+        return Object.assign(q, VACIAR, nota.indexOf(PISTA) === 0 ? { ba: nota.slice(PISTA.length) } : {});
+      };
+      const conOficios = ult.dias.filter(d => d.franjas.some(f => f.plazas.some(p => p.pedida)));
+      const rellenar = [];
+      ult.dias.forEach(d => {
+        const esta = dias.indexOf(d.k) >= 0, propio = conOficios.indexOf(d) >= 0;
+        // un día que la semana anterior estaba sin oficios toma los del día anterior que los tenga, en las mismas filas
+        const src = !esta ? null : propio ? d : conOficios.filter(x => x.k < d.k).pop() || conOficios[0] || d;
+        d.franjas.forEach((f, j) => {
+          const de = src && src.franjas[j];
+          if (!de && f.colNombre) c.push({ h: nombre, a: dir(f.colNombre, f.h), v: '' });
+          if (de && src !== d && de.nombre !== f.nombre) {
+            if (f.colNombre) c.push({ h: nombre, a: dir(f.colNombre, f.h), v: de.nombre }); else rellenar.push({ d, j, h: f.h, v: de.nombre });
+          }
+          f.plazas.forEach((p, i) => {
+            pon(d, p.r, p, de ? limpia(src, de.plazas[i]) : LIBERAR);
+            if (estadoDe(L, ult, d, p).estado === 'ANULADO') tachadas.push({ d, r: p.r });
+          });
+        });
+      });
       await Excel.run(async ctx => {
-        const nueva = ctx.workbook.worksheets.getItem(HOJA_PLANTILLA).copy('After', ctx.workbook.worksheets.getItem(ult.nombre));
+        const o = ctx.workbook.worksheets.getItem(ult.nombre), nueva = o.copy('After', o);
         nueva.name = nombre;
         try { nueva.visibility = 'Visible'; } catch (e) { /* */ }
         await ctx.sync();
       });
-      const ini = new Date(EPOCH + (nuevoLunes + dias[0]) * 86400000), fin = new Date(EPOCH + (nuevoLunes + dias[dias.length - 1]) * 86400000);
-      const f2 = d => d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + String(d.getUTCFullYear()).slice(-2);
-      const c = [{ h: nombre, a: 'B4', v: nuevoLunes }, { h: nombre, a: 'X2', v: n }, { h: nombre, a: 'AH2', v: 'del ' + f2(ini) + ' al ' + f2(fin) }];
-      if (ult.proyecto) c.push({ h: nombre, a: 'J2', v: ult.proyecto });
-      await escribir(c);
-      // si la plantilla lleva las fechas escritas en vez de con fórmula, se ponen las de esta semana
-      { const s1 = await leerSemana(nombre); await escribir(s1.dias.filter(d => d.k && d.fecha && isoASerial(d.fecha) !== nuevoLunes + d.k).map(d => ({ h: nombre, a: dir(d.b, 4), v: nuevoLunes + d.k }))); }
-      // oficios de la semana anterior, en su mismo orden, con sus responsables
-      const conOficios = ult.dias.filter(d => d.franjas.some(f => f.plazas.some(p => p.pedida)));
-      const fuente = k => (conOficios.find(d => d.k === k) || conOficios.filter(d => d.k < k).pop() || conOficios[0]);
-      const orden = [];
-      ult.franjasFilas.forEach((_, j) => ult.dias.forEach(d => { const nm = d.franjas[j].nombre; if (nm && d.franjas[j].plazas.some(p => p.pedida) && orden.indexOf(nm.toUpperCase()) < 0) orden.push(nm.toUpperCase()); }));
-      for (const area of orden) {
-        const porDia = {};
-        dias.forEach(k => {
-          const src = fuente(k); if (!src) return;
-          const f = franjaDe(src, area); if (!f) return;
-          const q = cuenta(f);
-          q.rNombres = f.plazas.filter(p => p.resp === 'R' && !esVacante(p.nombre)).map(p => ({ nombre: p.nombre, ba: p.ba, tel: p.tel, tipo: p.tipo, loc: p.loc }));
-          porDia[k] = q;
-        });
-        if (Object.keys(porDia).length) await colocar(nombre, area, porDia, { alfabetico: false });
+      try {
+        const cols = await columnasNombre(nombre, rellenar);
+        rellenar.forEach((x, i) => c.push({ h: nombre, a: dir(cols[i], x.h), v: x.v }));
+        await escribir(c);
+      } catch (e) {
+        // que no quede una copia a medias con las personas de la semana anterior
+        await Excel.run(async ctx => { ctx.workbook.worksheets.getItem(nombre).delete(); await ctx.sync(); });
+        throw e;
       }
-      // los días fuera del patrón quedan sin oficios (también sin los fijos)
-      const sem = await leerSemana(nombre);
-      const limpiar = [];
-      sem.dias.forEach(d => { if (dias.indexOf(d.k) < 0) d.franjas.forEach(f => { if (f.colNombre) limpiar.push({ h: nombre, a: dir(f.colNombre, f.h), v: '' }); }); });
-      await escribir(limpiar);
+      for (const x of tachadas) await tachar(nombre, x.d, [x.r], false);
+      // fechas escritas en vez de con fórmula, y días que la semana anterior no tenía (p. ej. el sábado): fecha y rótulos de esta semana
+      const s1 = await leerSemana(nombre), c1 = [];
+      s1.dias.forEach(d => {
+        const esta = dias.indexOf(d.k) >= 0, rotulo = (r, col, v) => { if (esta && !t((s1.V[r - 1] || [])[col - 1])) c1.push({ h: nombre, a: dir(col, r), v }); };
+        if (d.k && (d.fecha ? isoASerial(d.fecha) !== nuevoLunes + d.k : esta)) c1.push({ h: nombre, a: dir(d.b, 4), v: nuevoLunes + d.k });
+        rotulo(4, d.b + 3, norm(DIAS[d.k + 1]).toUpperCase());
+        if (s1.dias.some(x => /^total$/i.test(t((s1.V[s1.fin - 1] || [])[x.b - 1])))) rotulo(s1.fin, d.b, 'TOTAL');
+      });
+      await escribir(c1);
       await reescribirFormulas(nombre);
       await aplicarFormatos(nombre);
-      return { msg: nombre + ' creada (' + f2(ini) + ' al ' + f2(fin) + ') desde la Plantilla con los oficios de la ' + ult.nombre + '. Responsables (R) en su sitio; el resto, vacante.' };
+      return { msg: nombre + ' creada (' + f2(ini) + ' al ' + f2(fin) + ') con las mismas tablas que la ' + ult.nombre + '. Responsables (R) en su sitio; el resto, vacante.' };
     }),
 
     // fecha: solo la semana de ese día; sin fecha, todas
@@ -2101,7 +2096,7 @@ function nuevaSemana() {
   const ws = semanas(), u = ws[ws.length - 1];
   const op = (p, t) => '<button class="opt" onclick="crearSemanaOk(\'' + p + '\')"><span style="font-weight:600">' + t + '</span><span class="note">' + p + '</span></button>';
   abrirHoja(cab('Crear semana nueva') +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia los oficios de la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + '), sin voluntarios. ¿Qué días tendrá?</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + ') con las mismas tablas y filas. Siguen los responsables y el resto queda vacante. ¿Qué días tendrá?</p>' +
     '<div class="stack">' + op('L-V', 'De lunes a viernes') + op('L-S', 'De lunes a sábado') + op('M-S', 'De martes a sábado') + '</div>');
 }
 function crearSemanaOk(p) {
