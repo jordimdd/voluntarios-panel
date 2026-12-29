@@ -232,7 +232,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   const RANGO = 'A1:AM' + TOPE;
   const C_GC = { nombre: 33, ba: 34, puesto: 35, trabajo: 36, hermano: 38, comentario: 39 };
   const HOJA_APP = '_App', HOJA_VOL = 'Voluntarios GC3', HOJA_ASI = 'Asistencias';
-  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas', 'Nacimiento', 'Acompanante', 'DispTotal'];
+  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas', 'Nacimiento', 'Acompanante', 'DispTotal', 'DispCom'];
   const DISP = ['', '', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
   const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -441,6 +441,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   const AVISO = 'No (avisó)', esAviso = v => /^no \(avis/i.test(t(v));
   function dispEn(p, f) {
     if (esAviso((p.fechas || {})[f])) return { info: true, hoy: AVISO };
+    if (comNo(p, f)) return { info: true, hoy: NOCOM };      // el comentario deja fuera ese día aunque la casilla esté marcada
     const sem = lunesDe(f), fs = Object.keys(p.fechas || {}).filter(x => lunesDe(x) === sem && !esAviso(p.fechas[x]));
     if (fs.length) return { info: true, hoy: p.fechas[f] === '-' ? '' : p.fechas[f] || '' };
     return { info: p.disp.some(Boolean), hoy: p.disp[diaSemana(f)] || '' };
@@ -540,6 +541,88 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   // Comentarios como «disponibilidad total» o «cualquier día». hay: lo parece · claro: sin peros en la misma frase
   const TOTAL_RE = /\bdispon\w* (es |seria )?(total|complet\w*|plena|absolut\w*)\b|\b(total\w*|complet\w*|plena(mente)?) (de )?dispon\w*|\bsiempre dispon\w*|\bcualquier (dia|fecha|momento)\b|\bqualsevol dia\b|\btod[ao]s? (la|las|los) (semanas?|dias)\b|\btota la setmana\b|\btots els dies\b|\bsemana (entera|completa)\b|\bcuando (sea|querais|quieran|haga falta|necesit\w*|me digais|os (haga falta|vaya bien))\b|\ba (vuestra|su) (entera |total )?disposicion\b|\bsemana de vacaciones\b/;
   const PERO_RE = /\b(no|ni|sin|excepto|menos|salvo|solo|solamente|pero|tardes?|mananas?|vacaciones)\b/;
+  /* Días que limita un comentario: «solo puedo el 18 y el 19», «no puedo los miércoles», «cualquier día menos el jueves», «a partir del 20 de enero».
+   * Se guarda en la columna DispCom como piezas «solo:…» o «no:…»: d3 (cada miércoles), 18 (día del mes), 01-18 (mes y día), >2027-01-18 y <2027-01-18 (incluidos). «Libre»: el equipo ha dicho que no se tenga en cuenta.
+   * Solo quita días; nunca da por disponible uno que no han marcado. claro: false si puede entenderse de otra manera (se propone sin marcar) */
+  const DOW = { domingo: 0, diumenge: 0, lunes: 1, dilluns: 1, martes: 2, dimarts: 2, miercoles: 3, dimecres: 3, jueves: 4, dijous: 4, viernes: 5, divendres: 5, sabado: 6, sabados: 6, dissabte: 6, domingos: 0 };
+  const MESN = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12, gener: 1, febrer: 2, marc: 3, maig: 5, juny: 6, juliol: 7, agost: 8, setembre: 9, novembre: 11, desembre: 12 };
+  const dos = n => ('0' + n).slice(-2);
+  function proxima(d, m) {      // primera fecha con ese día (y mes) de hoy en adelante; si ya pasó hace menos de dos meses, esa
+    const h = ahora().slice(0, 10), base = Date.parse(h + 'T12:00:00Z');
+    for (let i = m ? -60 : 0; i < 366; i++) { const f = new Date(base + i * 86400000).toISOString().slice(0, 10); if (Number(f.slice(8)) === d && (!m || Number(f.slice(5, 7)) === m)) return f; }
+    return '';
+  }
+  const W = '(?:' + Object.keys(DOW).join('|') + ')', MS_ = '(?:' + Object.keys(MESN).join('|') + ')';
+  // Días de un trozo de texto → [{ i: posición, p: pieza }]
+  function diasEn(x) {
+    const out = []; let m;
+    const quita = (re, fn) => { x = x.replace(re, (...a) => { const i = a[a.length - 2], v = fn(a, i); if (v === false) return a[0]; [].concat(v || []).forEach(p => out.push({ i, p })); return '#'.repeat(a[0].length); }); };
+    const N = '(\\d{1,2})(?![\\d:]|\\s*(?:h\\b|hs\\b|horas?|anos?|dias?\\b|semanas?|personas?|veces|minutos?|km|am\\b|pm\\b))', MES = '(?:\\s*(?:\\/|-|de |d.)\\s*(' + MS_ + '|\\d{1,2})\\b)?(?:(?:\\/| de | del )20\\d\\d)?', mes = v => MESN[v] || (Number(v) >= 1 && Number(v) <= 12 ? Number(v) : 0), bien = d => d >= 1 && d <= 31;
+    const EL = '(?:(?:el |al |l.|los |els )?(?:dia |dias )?(?:' + W + ',? )?(?:dia )?)';
+    // «a partir del 18», «desde el 18 de enero», «hasta el 22»
+    quita(new RegExp('\\b(a partir del?|desde|hasta|fins)( el| al)? ' + EL + N + MES, 'g'), a => { const d = Number(a[3]), f = bien(d) && proxima(d, mes(a[4])); if (!f) return false; return (/hasta|fins/.test(a[1]) ? '<' : '>') + f; });
+    // «del 11 al 15 de enero», «semana del 18»
+    quita(new RegExp('\\b(?:del?|entre) (?:el )?' + EL + N + MES + '\\s*(?:al?|hasta|y|-) (?:el )?' + EL + N + MES, 'g'), a => {
+      if (/^(de|entre) \d/.test(a[0]) && !a[2] && !a[4] && !/^entre/.test(a[0])) return false;      // «de 8 a 14» son horas
+      const d1 = Number(a[1]), d2 = Number(a[3]), m2 = mes(a[4]), m1 = mes(a[2]) || (m2 && d1 > d2 ? (m2 + 10) % 12 + 1 : m2); if (!bien(d1) || !bien(d2)) return false;
+      if (m1) { const f = proxima(d1, m1), g = proxima(d2, m2 || (d1 > d2 ? m1 % 12 + 1 : m1)), v = []; for (let k = Date.parse(f + 'T12:00:00Z'), n = 0; n < 60; n++, k += 86400000) { const z = new Date(k).toISOString().slice(5, 10); v.push(z); if (z === g.slice(5)) return v; } return false; }
+      const v = []; for (let d = d1, n = 0; n < 31; n++, d = d % 31 + 1) { v.push(String(d)); if (d === d2) break; } return v; });
+    quita(new RegExp('\\bsemana del? (?:el )?' + EL + N + MES, 'g'), a => { const f = bien(Number(a[1])) && proxima(Number(a[1]), mes(a[2])); return f ? ['>' + f, '<' + new Date(Date.parse(f + 'T12:00:00Z') + 5 * 86400000).toISOString().slice(0, 10)] : false; });
+    // «18/01», «18 y 19 de enero», «lunes 18, martes 19»
+    quita(new RegExp('(?:\\b' + W + ',? (?:el |dia |dia el )*|\\b(?:solo|puedo|podre|disponible|unicamente|solamente) (?=\\d)|\\bdias? |\\bel |\\bl.(?=\\d)|\\blos |\\bals? )\\d{1,2}(?:\\s*(?:,| y | e | i | o | ni | al? |-|\\/)\\s*(?:el |los )?(?:dia |dias )?(?:' + W + ',? )?\\d{1,2})*(?:\\s*(?:de |d.)?' + MS_ + '\\b)?(?!\\d|:|\\s*(?:h\\b|horas?|anos?\\b|dias?\\b|veces|personas?))', 'g'), a => {
+      const z = a[0], mm = z.match(new RegExp(MS_ + '$')), M = mm && MESN[mm[0]], v = [];
+      const y = z.replace(/(\d{1,2})\s*\/\s*(\d{1,2})/g, (q, d, n) => { if (Number(n) > 12 || !bien(Number(d))) return q; v.push(dos(n) + '-' + dos(d)); return ' '; });
+      (y.match(/\d{1,2}/g) || []).map(Number).filter(bien).forEach(d => v.push(M ? dos(M) + '-' + dos(d) : String(d))); return v.length ? v : false; });
+    quita(/\b(\d{1,2})[\/](\d{1,2})\b/g, a => bien(Number(a[1])) && mes(a[2]) && !MESN[a[2]] ? dos(a[2]) + '-' + dos(a[1]) : false);
+    quita(/\bfin(es)? de semana\b/g, () => ['d6', 'd0']); quita(/\bentre semana\b/g, () => ['d1', 'd2', 'd3', 'd4', 'd5']);
+    quita(new RegExp('\\b(?:de|del|entre) (' + W + ') (?:al?|y) (' + W + ')\\b', 'g'), a => { const v = []; for (let d = DOW[a[1]], n = 0; n < 7; n++, d = (d + 1) % 7) { v.push('d' + d); if (d === DOW[a[2]]) break; } return v; });
+    quita(new RegExp('\\b' + W + '\\b(?! santo)', 'g'), a => 'd' + DOW[a[0]]);
+    return out;
+  }
+  const P_SOLO = /\b(solo|solamente|unicamente|exclusivamente|unic[oa]s? dias?|nomes|sols)\b/, P_VERBO = '(?:puedo|podre|podria|podemos|podremos|pueda|puc|podra|estoy (?:disponible|libre)|estare|estaria|estaremos|voy|ire|vamos|iremos|vendre|vendremos|asistire|dispon\\w*|tengo (?:libre|dispon\\w*)|tendre dispon\\w*|me (?:va|viene|vendria|iria|es posible)|sera posible|contad|conteis|cuenten|cuentes)';
+  const P_NO = new RegExp('\\b(?:no|tampoco) (?:(?:me|nos|te|os|lo) )?' + P_VERBO + '(?! (?:asegurar|confirmar|garantizar|segur))|\\bimposible\\b|\\b(?:excepto|menos|salvo|except)\\b|(?:' + W + '|\\d) no(?= ?$)'), P_SI = new RegExp('\\b' + P_VERBO), P_HORA = /\bhasta las?\b|\ba partir de las?\b|\bdesde las?\b|\bde \d{1,2}(:\d\d)? a \d|\b(por|en|de) las? (mananas?|tardes?|noches?)\b|\d:\d\d|\b\d{1,2} ?(h|hs|horas?)\b|\b(mananas|tardes)\b|\bmedi[ao] (dia|jornada)\b/;
+  function leeDias(com) {
+    const no = [], solo = [], ran = []; let claro = false, duda = false;
+    const mas = (a, l) => l.forEach(d => { if (a.indexOf(d.p) < 0) a.push(d.p); });
+    String(com || '').split(/\n|[.;!?](?=\s|$)| \/ | · /).forEach(fr => {
+      const x0 = norm(fr).replace(/[()«»"“”]/g, ' ').replace(/\b(por lo|al|mas o|echar de|a) menos\b/g, ' ').replace(/\s+/g, ' ').trim(); if (!x0) return;
+      // trozos con sentido propio: «solo el lunes, el martes no», «todos menos el jueves»
+      const modo = y => P_SOLO.test(y) || P_NO.test(y) || P_SI.test(y) || /\b(tambien|ademas)\b/.test(y), tr = [];
+      x0.split(/,|\b(?:pero|aunque|porque|ya que|pues|y si|y (?=(?:no|solo|tampoco)\b))|(?=\b(?:excepto|menos|salvo)\b)/).map(y => y.trim()).filter(Boolean).forEach(y => { const u = tr[tr.length - 1]; if (u !== undefined && (!modo(y) || !modo(u))) tr[tr.length - 1] = u + ', ' + y; else tr.push(y); });
+      tr.forEach(y => {
+        const ds = diasEn(y); if (!ds.length) return;
+        const R = ds.filter(d => /^[<>]/.test(d.p)), D = ds.filter(d => !/^[<>]/.test(d.p)), hora = y.match(P_HORA), sm = y.match(P_SOLO), ini = Math.min(...ds.map(d => d.i));
+        if (P_NO.test(y)) {
+          if (hora) return;                                              // solo una parte del día
+          claro = true; mas(no, D);
+          if (R.length > 1) { const a = R.find(d => d.p[0] === '>').p.slice(1), b = R.find(d => d.p[0] === '<'); for (let k = Date.parse(a + 'T12:00:00Z'); b && k <= Date.parse(b.p.slice(1) + 'T12:00:00Z'); k += 86400000) no.push(new Date(k).toISOString().slice(5, 10)); }
+          else R.forEach(d => { if (d.p[0] === '<') ran.push('>' + d.p.slice(1)); else no.push(d.p); });      // «no puedo hasta el 18» → desde el 18
+        } else if (sm) {
+          if (hora && ini < sm.index) return;                            // «los lunes solo puedo hasta las 12»
+          mas(solo, D); mas(ran, R); if (!hora || (ini > sm.index && ini < hora.index)) claro = true; else duda = true;
+        } else if (/\b(tambien|ademas)\b/.test(y)) { if (solo.length) mas(solo, D); }
+        else if (R.length && P_SI.test(y) && !hora) { mas(ran, R); claro = true; if (D.length) duda = true; }
+        else if (D.length && P_SI.test(y) && !hora && D.some(d => !/^d/.test(d.p))) { if (!solo.length) mas(solo, D); duda = true; }      // «puedo el 18 y el 19», sin decir que solo esos
+      });
+    });
+    const lim = solo.map(p => 'solo:' + p).concat(ran.map(p => 'solo:' + p), no.map(p => 'no:' + p));
+    return { lim: lim.join(' '), claro: !!lim.length && claro && !duda };
+  }
+  const casa = (p, f) => p[0] === '>' ? f >= p.slice(1) : p[0] === '<' ? f <= p.slice(1) : p[0] === 'd' ? diaSemana(f) === Number(p[1]) : p.length > 2 ? f.slice(5) === p : Number(f.slice(8)) === Number(p);
+  // ¿Lo que escribió la persona deja fuera ese día?
+  function limitado(lim, f) {
+    const q = t(lim).split(' ').filter(Boolean), de = k => q.filter(x => x.indexOf(k + ':') === 0).map(x => x.slice(k.length + 1)), so = de('solo'), dd = so.filter(p => !/^[<>]/.test(p));
+    return de('no').some(p => casa(p, f)) || (dd.length > 0 && !dd.some(p => casa(p, f))) || so.some(p => /^[<>]/.test(p) && !casa(p, f));
+  }
+  const memoLim = {};
+  const limDe = p => { if (!p) return ''; if (p.dispCom) return /^libre$/i.test(p.dispCom) ? '' : p.dispCom; const c = t(p.comentario); if (!c) return ''; const k = ahora().slice(0, 10) + c; if (memoLim[k] === undefined) { const z = leeDias(c); memoLim[k] = z.claro ? z.lim : ''; } return memoLim[k]; };
+  const NOCOM = 'No (su comentario)', comNo = (p, f) => { const l = limDe(p); return !!l && limitado(l, f); };
+  function limTxt(lim) {
+    const nom = p => p[0] === '>' ? 'desde el ' + corto(p.slice(1)) : p[0] === '<' ? 'hasta el ' + corto(p.slice(1)) : p[0] === 'd' ? DIAS[Number(p[1])].toLowerCase() : p.length > 2 ? Number(p.slice(3)) + ' ' + MESES[Number(p.slice(0, 2)) - 1] : 'día ' + p;
+    const q = t(lim).split(' ').filter(Boolean), de = k => q.filter(x => x.indexOf(k + ':') === 0).map(x => nom(x.slice(k.length + 1))), a = de('solo'), b = de('no');
+    return [a.length ? 'solo ' + a.join(', ') : '', b.length ? 'no puede ' + b.join(', ') : ''].filter(Boolean).join(' · ');
+  }
+  window.comNo = comNo; window.comTxt = p => limTxt(limDe(p)); window.limTxt = limTxt; window.leeDias = leeDias; window.limitado = limitado;
   function leeTotal(c) { const fs = norm(c).split(/[.;\n]| \/ | · /).filter(x => TOTAL_RE.test(x)); return { hay: fs.length > 0, claro: fs.some(x => !PERO_RE.test(x)) }; }
   // Reparte candidatos en los días pedidos. Un menor solo entra si su padre o su madre ya está ese día, o si caben los dos.
   // orden(p, días) da la prioridad (gana la menor); acomp: quienes solo pueden entrar acompañando a un hijo
@@ -589,7 +672,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         let nm = g(r, 'Nombre'); if (!nm) return;
         { const q = conoce(g(r, 'BA'), nm); if (q) nm = q.nombre; }
         const p = G[norm(nm)] || (G[norm(nm)] = base(nm, '')); if (!ult.gc[norm(nm)] && vol.indexOf(p) < 0) vol.push(p);
-        p.ba = p.ba || g(r, 'BA'); p.tel = g(r, 'Telefono'); p.telLista = !!p.tel; p.email = g(r, 'Email'); p.edad = g(r, 'Edad'); p.nac = g(r, 'Nacimiento'); p.acomp = g(r, 'Acompanante'); p.sexo = sexo(g(r, 'Sexo'));
+        p.ba = p.ba || g(r, 'BA'); p.tel = g(r, 'Telefono'); p.telLista = !!p.tel; p.email = g(r, 'Email'); p.edad = g(r, 'Edad'); p.nac = g(r, 'Nacimiento'); p.acomp = g(r, 'Acompanante'); p.dispCom = g(r, 'DispCom'); p.sexo = sexo(g(r, 'Sexo'));
         p.parejaNombre = g(r, 'ParejaNombre'); p.puesto = g(r, 'Puesto'); p.areas = g(r, 'Oficio'); p.comentario = p.comentario || g(r, 'Comentario'); p.disp = DISP.concat([]).map(k => k ? g(r, k) : ''); p.nota = g(r, 'NotaEquipo'); p.fechas = leerFechas(g(r, 'Fechas'));
       });
     }
@@ -1304,6 +1387,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           x.menor = iso ? masAnos(iso, 18) > hoy : menorDe('', u.Edad) === 'si'; u.Nacimiento = x.menor ? iso : ''; if (!x.menor) u.Acompanante = '';
           if (x.menor) { const a = Number(hoy.slice(0, 4)) - Number(iso.slice(0, 4)) - (iso.slice(4) > hoy.slice(4) ? 1 : 0); x.edadTxt = iso ? a + ' años' : /\d/.test(u.Edad) ? t(u.Edad) : 'menor de edad'; x.poco = !!iso && a < 16; } x.eraMenor = x.menor; }
         { const tt = leeTotal(u.Comentario), antes = g.every(o => o.Id) && guard(u, 'Respuestas') === u.Respuestas ? guard(u, 'DispTotal') : ''; x.totalCom = tt.hay; x.total = tt.hay && (antes ? antes === 'Sí' : tt.claro); }
+        // días que limita el comentario: de las respuestas anteriores no cuenta el «solo», porque la última puede haberlo cambiado
+        { const zs = g.map((o, i) => { const z = leeDias(o.Comentario), l = i < g.length - 1 ? z.lim.split(' ').filter(y => /^no:/.test(y)).join(' ') : z.lim; return { l, c: z.claro }; }).filter(z => z.l), ya = guard(u, 'DispCom');
+          x.lim = [...new Set(zs.map(z => z.l).join(' ').split(' '))].filter(Boolean).join(' '); x.limOn = !!zs.length && zs.every(z => z.c);
+          if (ya && x.lim && guard(u, 'Comentario') === u.Comentario) { x.limOn = !/^libre$/i.test(ya); if (x.limOn) x.lim = ya; } }
         L.semanas.forEach(sm => sm.dias.forEach(d => { if (d.fecha >= ahora().slice(0, 10) && filasDe(d, { nombre: u.Nombre, ba: u.BA }).length) x.puesto.push(d.fecha); }));
         if (g.length > 1) {
           const visto = guard(u, 'Respuestas') === u.Respuestas, sg = sugerir(g, slots);
@@ -1340,16 +1427,16 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const out = (L.vol || []).slice(1).filter(r => r.some(x => t(x))).map(r => cab.map((_, i) => r[i] === undefined ? '' : r[i]));
       let nu = 0, act = 0; const choques = [];
       personas.forEach(x => {
-        const o = Object.assign({}, x.o, { Sexo: x.sexo, Comentario: x.guardaCom ? x.o.Comentario : '', DispTotal: x.total ? 'Sí' : x.totalCom ? 'No' : '' });
+        const o = Object.assign({}, x.o, { Sexo: x.sexo, Comentario: x.guardaCom ? x.o.Comentario : '', DispTotal: x.total ? 'Sí' : x.totalCom ? 'No' : '', DispCom: x.lim ? (x.limOn ? x.lim : 'Libre') : '' });
         if (x.eraMenor && !x.menor) o.Nacimiento = o.Acompanante = o.Edad = '';
         x.disp = Object.assign({}, x.disp); slots.forEach(k => { const v = t(x.disp[k]); if (x.total ? !v || /^s[ií]$/i.test(v) : esTotal(v)) x.disp[k] = x.total ? TOTAL : 'Sí'; });
         let z = out.find(y => o.BA && nba(y[ix('BA')]) === o.BA) || out.find(y => claveNombre(y[ix('Nombre')]) === claveNombre(o.Nombre) && !(o.BA && t(y[ix('BA')])));
         if (!z) { z = cab.map(() => ''); out.push(z); nu++; } else act++;
         const f = leerFechas(z[ix('Fechas')]); Object.keys(f).forEach(k => { if (k < viejo) delete f[k]; });
         slots.forEach(k => { const v = t(x.disp[k]); if (/^\d/.test(k)) { if (!esAviso(f[k])) f[k] = v || '-'; } else z[ix(k)] = v; });
-        Object.keys(o).forEach(k => { const c = ix(k); if (c >= 0 && (o[k] || k === 'Comentario' || k === 'NotaEquipo')) z[c] = o[k]; });
+        Object.keys(o).forEach(k => { const c = ix(k); if (c >= 0 && (o[k] || k === 'Comentario' || k === 'NotaEquipo' || k === 'DispCom')) z[c] = o[k]; });
         z[ix('Fechas')] = Object.keys(f).sort().map(k => k + '=' + f[k]).join(';');
-        L.semanas.forEach(sm => sm.dias.forEach(d => { const v = x.disp[d.fecha] || x.disp[DISP[d.fecha ? diaSemana(d.fecha) : 0]]; if (d.fecha >= ahora().slice(0, 10) && /^no\b/i.test(t(v)) && filasDe(d, { nombre: o.Nombre, ba: o.BA }).length) choques.push(o.Nombre + ' (' + corto(d.fecha) + ')'); }));
+        L.semanas.forEach(sm => sm.dias.forEach(d => { const v = x.disp[d.fecha] || x.disp[DISP[d.fecha ? diaSemana(d.fecha) : 0]]; if (d.fecha >= ahora().slice(0, 10) && (/^no\b/i.test(t(v)) || (x.limOn && limitado(x.lim, d.fecha))) && filasDe(d, { nombre: o.Nombre, ba: o.BA }).length) choques.push(o.Nombre + ' (' + corto(d.fecha) + ')'); }));
       });
       await Excel.run(async ctx => {
         let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_VOL); await ctx.sync();
@@ -1358,7 +1445,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         ws.getRange('A1:' + colL(cab.length) + '1').format.font.bold = true;
         await ctx.sync();
       });
-      return { msg: 'Lista: ' + nu + ' nuevos, ' + act + ' actualizados. No se ha borrado a nadie.' + (choques.length ? ' OJO, puestos en días que han anulado: ' + pocos(choques) + '.' : '') };
+      return { msg: 'Lista: ' + nu + ' nuevos, ' + act + ' actualizados. No se ha borrado a nadie.' + (choques.length ? ' OJO, están puestos en días que no pueden: ' + pocos(choques) + '.' : '') };
     })
   };
   // con el mismo teléfono: uno de los dos nombres contiene al otro (evita unir a un matrimonio que da un solo número)
@@ -1531,11 +1618,11 @@ function setData(d) { d.ocultos = d.huecos.filter(h => h.inactivo); d.huecos = d
 function persona(nombre, ba) { const bp = bolsaDe(nombre, ba); return bp ? bp.p : null; }
 const lunesUI = f => { const d = fD(f); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
 function dispSemana(p, f) { return !!(p && p.fechas) && Object.keys(p.fechas).some(x => lunesUI(x) === lunesUI(f) && !/^no \(avis/i.test(p.fechas[x])); }
-function dispDe(p, f) { if (p && p.fechas && /^no \(avis/i.test(p.fechas[f] || '')) return p.fechas[f]; if (dispSemana(p, f)) { const v = p.fechas[f]; return !v || v === '-' ? '' : v; } return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
+function dispDe(p, f) { if (p && p.fechas && /^no \(avis/i.test(p.fechas[f] || '')) return p.fechas[f]; if (p && comNo(p, f)) return 'No (su comentario)'; if (dispSemana(p, f)) { const v = p.fechas[f]; return !v || v === '-' ? '' : v; } return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
 function hayDisp(p) { return !!(p && p.disp && p.disp.some(Boolean)); }
 function marcas(h) {
   const p = persona(h.nombre, h.ba), out = [], d = dispDe(p, h.fecha);
-  if (d && !/entero|todo|disponibilidad total|^s[ií]$/i.test(d)) out.push(/^no\b/i.test(d) ? 'Ha dicho que no puede' : d);
+  if (d && !/entero|todo|disponibilidad total|^s[ií]$/i.test(d)) out.push(/^no\b/i.test(d) ? (/comentario/.test(d) ? 'OJO: por su comentario, este día no puede' : 'Ha dicho que no puede') : d);
   if (p && p.comentario) out.push(p.comentario);
   if (h.notas) out.push(h.notas);
   return out;
@@ -2211,6 +2298,7 @@ function pintarRepes() {
       (d.puesto.length ? '<div class="alert">Ya está en la convocatoria: ' + esc(d.puesto.map(corto).join(', ')) + '.</div>' : '') +
       '<div style="display:flex;gap:6px">' + IMP.slots.map((s, n) => chipDia(d.disp[s.k], 'diaRepe(' + i + ',' + n + ')', s.txt)).join('') + '</div></div>'; }).join('') +
     (com.length ? '<span class="lab">COMENTARIOS</span><span class="sub">Los marcados se guardan en el libro y los verá todo el equipo.</span>' + com.map(i => '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;flex:none" ' + (P[i].guardaCom ? 'checked' : '') + ' onchange="IMP.personas[' + i + '].guardaCom=this.checked"><span class="note"><b>' + nm(i) + ':</b> ' + esc(P[i].o.Comentario) + (P[i].otrosDias ? '<br><b style="color:var(--warn)">Habla de otras fechas: tenlo en cuenta para otra semana.</b>' : '') + (P[i].delicado ? '<br><b style="color:var(--warn)">Parece un dato de salud: no se guarda si no lo marcas.</b>' : '') + '</span></label>').join('') : '') +
+    (P.some(d => d.lim) ? '<span class="lab">DÍAS SEGÚN EL COMENTARIO</span><span class="sub">Los marcados no saldrán los días que su comentario deja fuera, aunque los hayan elegido en el formulario. Desmarca si lo he entendido mal.</span>' + P.map((d, i) => !d.lim ? '' : '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;flex:none" ' + (d.limOn ? 'checked' : '') + ' onchange="IMP.personas[' + i + '].limOn=this.checked"><span class="note"><b>' + nm(i) + ':</b> ' + esc(d.o.Comentario) + '<br>Entiendo: <b>' + esc(limTxt(d.lim)) + '</b></span></label>').join('') : '') +
     ((IMP.malas || []).length ? '<div class="alert">Fechas de nacimiento que no parecen correctas y no se guardan: ' + esc(IMP.malas.join('; ')) + '</div>' : '') +
     (P.some(d => d.eraMenor) ? '<span class="lab">MENORES DE 18 AÑOS</span><span class="sub">Solo pueden venir con su padre o su madre. Cuando el formulario no lo dice, propongo a quién puede ser por los comentarios, el teléfono o el apellido: pulsa para elegirlo o quitarlo. Si es otra persona, indícalo después al añadirlo o en su ficha.</span>' + P.map((d, i) => !d.eraMenor ? '' : '<div class="card" style="border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="font-size:15px;' + (d.menor ? '' : 'text-decoration:line-through') + '">' + nm(i) + '</h2><button class="btn" style="min-height:34px;font-size:12px" onclick="IMP.personas[' + i + '].menor=' + !d.menor + ';pintarRepes()">' + (d.menor ? 'No es menor' : 'Sí es menor') + '</button></div>' +
       (d.menor ? '<span class="note">' + esc(d.edadTxt) + ' · ' + ((d.padres || []).length ? 'con ' + d.padres.map(x => esc(x.nombre) + (x.ok ? '' : ' <b style="color:var(--warn)">(no lo encuentro en la lista)</b>')).join(' o ') : '<b style="color:var(--bad)">' + ((d.cands || []).length ? '¿quién es su padre o su madre?' : 'no sé quién es su padre o su madre') + '</b>') + (d.poco ? '<br><b style="color:var(--bad)">Aún no tiene 16 años: no se le pondrá al autocompletar.</b>' : '') + '</span>' + ((d.cands || []).length ? '<div class="stack" style="gap:6px">' + d.cands.map((c, k) => '<button class="opt ' + (c.on ? 'on' : '') + '" aria-pressed="' + !!c.on + '" style="height:auto;padding:8px 12px" onclick="padreImp(' + i + ',' + k + ')"><span style="text-align:left;font-weight:600;font-size:13px">' + (c.on ? '✓ ' : '') + esc(c.nombre) + '<br><span class="note" style="font-weight:400">' + esc(c.por) + '</span></span></button>').join('') + '</div>' : '') : '') + '</div>').join('') : '') +
@@ -2266,7 +2354,7 @@ function vAnadir(ctx, desk) {
     let avail, col, btn;
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button><button class="btn" title="Segundo puesto el mismo día: cuenta 0" onclick="asignarP(' + S.bolsaTab + ',' + J(p.id || p.nombre) + ')">+ También</button>'; }
-    else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : /comentario/.test(r.dd) ? 'No puede ese día, por su comentario: ' + comTxt(p) : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|disponibilidad total|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
     return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span>' + (esMenor(p, f) || esTotalUI(r.dd) ? '<div class="tags" style="flex-wrap:wrap">' + (esMenor(p, f) ? '<span class="tag" style="border-color:var(--bad);color:var(--bad)">' + esc(p.nac ? edadTxt(p, f) : 'Menor') + (padresTxt(p) ? ' · con ' + esc(padresTxt(p)) + (padreEn(p, f) ? ' (ya está)' : '') : ' · no consta con quién') + '</span>' : '') + (esTotalUI(r.dd) ? '<span class="tag" style="border-color:var(--ok);color:var(--ok)">Disponibilidad total</span>' : '') + '</div>' : '') + '<span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
@@ -2446,7 +2534,7 @@ function menorDeFicha(id) { const h = huecoDe(id); menorDlg(persona(h.nombre, h.
 function dispFuturaHtml(p) {
   const hoy = hoyIso(), fe = (p && p.fechas) || {}, ks = Object.keys(fe).sort(), fut = ks.filter(f => f >= hoy);
   const no = v => /^no\b/i.test(v), dia = f => DIASL[fD(f).getDay()].slice(0, 3).toLowerCase() + ' ' + corto(f), matiz = v => /entero|todo|^s[ií]$/i.test(v) ? '' : ' · ' + v;
-  const si = fut.filter(f => fe[f] !== '-' && !no(fe[f])), avi = fut.filter(f => /^no \(avis/i.test(fe[f]));
+  const si = fut.filter(f => fe[f] !== '-' && !no(fe[f]) && !comNo(p, f)), avi = fut.filter(f => /^no \(avis/i.test(fe[f]));
   const sem = ((p && p.disp) || []).map((v, i) => v && !no(v) ? DIASL[i].toLowerCase() + matiz(v) : '').filter(Boolean);
   const tags = si.map(f => { const en = asignadoEn(p.nombre, f, p.ba); return '<span class="tag">' + esc(dia(f) + matiz(fe[f])) + (en && !anulado(en) ? ' · ya en ' + esc(en.area) : '') + '</span>'; }).join('');
   const nota = (x, col) => '<span class="sub" style="color:var(--' + col + ')">' + x + '</span>';
@@ -2458,6 +2546,7 @@ function dispFuturaHtml(p) {
     if (fut.length > avi.length) r += nota('Ha respondido hasta el ' + corto(ult) + ', pero no puede ningún día desde hoy.', 'warn');
     else r += nota('No ha enviado disponibilidad de hoy en adelante.' + (ult && ult < hoy ? ' La última llegaba hasta el ' + corto(ult) + '.' : ''), 'warn');
   }
+  if (comTxt(p)) r += nota('Según su comentario: ' + esc(comTxt(p)), 'warn');
   if (avi.length) r += nota('Avisó de que no puede: ' + avi.map(dia).join(', '), 'bad');
   return '<div class="stack" style="gap:6px"><span class="lab">DISPONIBILIDAD DESDE HOY</span>' + r + '</div>';
 }
