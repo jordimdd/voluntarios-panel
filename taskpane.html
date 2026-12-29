@@ -637,6 +637,46 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   const finPlan = (plan, area) => (plan.semana ? area + ': ' + pocos(plan.quienes.map(p => { const n = plan.dias(p).length; return p.nombre + ' (' + n + (n === 1 ? ' día' : ' días') + ')'; })) + '.' + (plan.faltan.length ? ' Sin cubrir del todo: ' + plan.faltan.map(corto).join(', ') + '.' : '') : '') +
     (plan.solos.length ? ' Menores que no se han puesto, porque su padre o su madre no está ni puede ese día, o no consta: ' + pocos(plan.solos.map(p => p.nombre)) + '.' : '') + (plan.peques.length ? ' Aún no tienen 16 años: ' + pocos(plan.peques.map(p => p.nombre)) + '.' : '');
 
+  /* ---------- la misma persona en varias listas ----------
+   * Sale una sola vez: en Profesionales si está ahí; si está en No profesionales y en No A2, en No profesionales cuando tiene número de Builder (solo cifras) y en No A2 cuando no.
+   * Mismo número, o mismo nombre si a alguna le falta. Con el mismo nombre y varios números posibles no se junta nada.
+   */
+  function unirListas(bolsas) {
+    const todos = [].concat(...bolsas.map(b => b.gente.map(p => ({ p, c: b.codigo })))), grupos = [];
+    const trozos = n => claveNombre(n).split(' '), comun = (a, b) => { const B = trozos(b); return trozos(a).some(x => B.indexOf(x) >= 0); };
+    const con = todos.filter(x => numDe(x.p.ba)), sin = todos.filter(x => !numDe(x.p.ba)), cabe = (g, x) => !g.some(y => y.c === x.c);
+    con.forEach(x => { const g = grupos.find(g => cabe(g, x) && g.some(y => numDe(y.p.ba) === numDe(x.p.ba) && comun(y.p.nombre, x.p.nombre))); if (g) g.push(x); else grupos.push([x]); });
+    sin.forEach(x => { const k = claveNombre(x.p.nombre), gs = grupos.filter(g => g.some(y => claveNombre(y.p.nombre) === k)); if (gs.length === 1 && cabe(gs[0], x)) gs[0].push(x); else grupos.push([x]); });
+    const out = {}; bolsas.forEach(b => { out[b.codigo] = []; });
+    grupos.forEach(g => {
+      const en = c => g.find(y => y.c === c), builder = g.some(y => tipoNum(y.p.ba) === 'BA');
+      const m = en('P') || (en('NP') && en('NOA2') ? (builder ? en('NP') : en('NOA2')) : g[0]);
+      if (g.length > 1) juntar(m.p, g.filter(y => y !== m).map(y => y.p));
+      m.p.listas = bolsas.map(b => b.codigo).filter(en); out[m.c].push(m.p);
+    });
+    bolsas.forEach(b => { b.gente = out[b.codigo]; });
+  }
+  // Completa a p con lo que digan de esa persona las otras listas. En los días, un «no» manda; si no, vale el que haya dicho que puede
+  function juntar(p, otros) {
+    const no = v => /^no\b/i.test(t(v)), dia = (a, b) => esAviso(a) ? a : esAviso(b) ? b : no(a) ? a : no(b) ? b : a && a !== '-' ? a : b || a || '';
+    const lims = [p].concat(otros), lim = [...new Set(lims.map(limDe).join(' ').split(' ').filter(Boolean))].join(' '), libre = lims.some(q => /^libre$/i.test(t(q.dispCom)));
+    otros.forEach(q => {
+      ['ba', 'tel', 'email', 'local', 'areas', 'parejaId', 'parejaNombre', 'edad', 'nac', 'acomp', 'sexo', 'nota'].forEach(k => { if (!p[k]) p[k] = q[k]; });
+      if (norm(q.disponible) === 'no') p.disponible = q.disponible;
+      const a = t(p.comentario), b = t(q.comentario); p.comentario = !b || a.indexOf(b) >= 0 ? a : !a || b.indexOf(a) >= 0 ? b : a + ' / ' + b;
+      Object.keys(q.fechas).forEach(f => { p.fechas[f] = dia(p.fechas[f], q.fechas[f]); });
+      p.disp = p.disp.map((v, i) => dia(v, q.disp[i]));
+    });
+    p.dispCom = lim || (libre ? 'Libre' : '');
+  }
+  // A2, Local o A2-Local: tiene A2 quien lleva número de Builder; es local quien está en No A2, lleva un número con A o lo pone en su lista
+  function etiquetaLocal(p, codigo) {
+    const x = norm(p.local), n = tipoNum(p.ba), noA2 = /\b(no|sin)( es| tiene)? a-?2\b/.test(x);
+    const a2 = n === 'BA' || (!n && codigo !== 'NOA2' && !noA2 && /\ba-?2\b/.test(x));
+    const local = codigo === 'NOA2' || (p.listas || []).indexOf('NOA2') >= 0 || n === 'LOCAL' || noA2 || (/\b(local|l)\b/.test(x) && !/\bno (es )?local\b/.test(x));
+    return a2 ? (local ? 'A2-Local' : 'A2') : local ? 'Local' : '';
+  }
+
   function leerBolsas(L) {
     const conocidos = [];
     const bolsas = BOLSAS.map(b => {
@@ -653,16 +693,21 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           comentario: g(r, 'Comentario'), disp: [''].concat(DISP.map(k => g(r, k)))
         }));
       }
-      gente.forEach(p => { p.telLista = !!p.tel; conocidos.push(p); });
       return { codigo: b.codigo, titulo: b.titulo, hoja: b.hoja, gente, existe: !!h };
     });
+    unirListas(bolsas);
+    bolsas.forEach(b => b.gente.forEach(p => { p.telLista = !!p.tel; p.puestos = []; conocidos.push(p); }));
+    // días en que está puesta cada persona, sin contar los anulados ni los que no vino: para enseñar quién ha venido o viene otro día
+    const apunta = (x, sem, d, p) => { const e = estadoDe(L, sem, d, p); if (d.fecha && e.estado !== 'ANULADO' && e.asis !== 'No vino' && x.puestos.indexOf(d.fecha) < 0) x.puestos.push(d.fecha); };
     // Personas que aparecen en las semanas y no están en ninguna lista: se añaden a su bolsa (P o NP)
     L.semanas.forEach(sem => sem.dias.forEach(d => d.franjas.forEach(f => f.plazas.forEach(p => {
-      if (esVacante(p.nombre) || conocidos.some(q => mismo(q, p))) return;
-      conocidos.push(p);
+      if (esVacante(p.nombre)) return;
+      let x = conocidos.find(q => mismo(q, p));
+      if (x) { apunta(x, sem, d, p); return; }
       const b = bolsas[p.tipo === 'P' ? 0 : 1];
-      b.gente.push({ id: '', fechas: {}, nota: '', dias: 0, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.loc, areas: '', parejaId: '', parejaNombre: '', disponible: '', notas: '',
-        email: '', edad: '', sexo: '', comentario: '', disp: ['', '', '', '', '', '', ''], deSemanas: true });
+      b.gente.push(x = { id: '', fechas: {}, nota: '', dias: 0, nombre: p.nombre, ba: p.ba, tel: p.tel, local: p.loc, areas: '', parejaId: '', parejaNombre: '', disponible: '', notas: '',
+        email: '', edad: '', sexo: '', comentario: '', disp: ['', '', '', '', '', '', ''], deSemanas: true, listas: [], puestos: [] });
+      conocidos.push(x); apunta(x, sem, d, p);
     }))));
     // Pareja: en la lista puede ir el BA o el nombre del cónyuge, en una sola de las dos personas o en ambas
     const todos = [].concat(...bolsas.map(b => b.gente));
@@ -678,6 +723,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     // días que ha venido cada uno, y un identificador propio si dos personas se llaman igual
     vinieron(L).forEach(v => { const q = todos.find(p => mismo(p, v)); if (q) q.dias++; });
     { const v = {}; todos.forEach(p => { const k = claveNombre(p.nombre); (v[k] = v[k] || []).push(p); }); Object.values(v).filter(a => a.length > 1).forEach(a => a.forEach((p, i) => { p.id = p.id || 'n' + numDe(p.ba) + '-' + i; })); }
+    bolsas.forEach(b => b.gente.forEach(p => { p.etq = etiquetaLocal(p, b.codigo); p.puestos.sort(); }));
     bolsas.forEach(b => b.gente.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
     return completarMenores(L, completarTels(L, bolsas));
   }
@@ -1042,23 +1088,22 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   }
   // Apunta (o borra) en su lista que una persona ha avisado de que no puede un día concreto
   async function anotarAviso(L, per, fecha, pon) {
-    const ba = numDe(per.ba); let donde = null;
+    const ba = numDe(per.ba); let donde = null; const quita = [];
     for (const b of BOLSAS) {
       const h = L.otras[b.hoja]; if (!h || !h.values.length) continue;
-      const cab = h.values[0].map(norm), iN = cab.indexOf('nombre'), iB = cab.indexOf('ba'); if (iN < 0) continue;
+      const cab = h.values[0].map(norm), iF = cab.indexOf('fechas'), iN = cab.indexOf('nombre'), iB = cab.indexOf('ba'); if (iN < 0) continue;
       const i = h.values.findIndex((f, j) => j && t(f[iN]) && mismo({ nombre: t(f[iN]), ba: iB >= 0 ? f[iB] : '' }, per));
-      if (i > 0) { donde = { b, h, i }; break; }
+      if (i > 0 && pon) { donde = { b, h, i }; break; }
+      if (i > 0 && iF >= 0) { const f = leerFechas(h.values[i][iF]); if (esAviso(f[fecha])) { delete f[fecha]; quita.push({ h: b.hoja, a: dir(iF + 1, i + 1), v: Object.keys(f).sort().map(k => k + '=' + f[k]).join(';') }); } }
     }
-    if (!donde && !pon) return;
+    if (!pon) { if (quita.length) await escribir(quita); return; }      // se borra de todas las listas en que esté
     const b = donde ? donde.b : BOLSAS[per.tipo === 'P' ? 0 : 1], h = L.otras[b.hoja];
     const cab = h && h.values.length ? h.values[0].map(x => t(x)) : [], c = [], ix = k => cab.findIndex(x => norm(x) === norm(k));
     if (!h) await Excel.run(async ctx => { ctx.workbook.worksheets.add(b.hoja); await ctx.sync(); });
-    CAB_BOLSA.forEach(k => { if (ix(k) < 0 && (!cab.length || k === 'Fechas')) { if (k === 'Fechas' && !pon) return; } });
     (h && h.values.length ? ['Fechas'] : CAB_BOLSA).forEach(k => { if (ix(k) < 0) { cab.push(k); c.push({ h: b.hoja, a: dir(cab.length, 1), v: k }); } });
     const fila = donde ? donde.i + 1 : (h && h.values.length ? h.values.length : 1) + 1;
     const f = donde ? leerFechas(h.values[donde.i][ix('Fechas')]) : {};
-    if (!pon && !esAviso(f[fecha])) return;
-    if (pon) f[fecha] = AVISO; else delete f[fecha];
+    f[fecha] = AVISO;
     if (!donde) { c.push({ h: b.hoja, a: dir(ix('Nombre') + 1, fila), v: per.nombre }); if (ix('BA') >= 0) c.push({ h: b.hoja, a: dir(ix('BA') + 1, fila), v: ba }); if (ix('Telefono') >= 0 && per.tel) c.push({ h: b.hoja, a: dir(ix('Telefono') + 1, fila), v: t(per.tel) }); }
     c.push({ h: b.hoja, a: dir(ix('Fechas') + 1, fila), v: Object.keys(f).sort().map(k => k + '=' + f[k]).join(';') });
     await escribir(c);
@@ -1397,7 +1442,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       nH = Math.max(0, Number(nH) || 0); nM = Math.max(0, Number(nM) || 0);
       const dd0 = diaDe(L, fecha);
       if (!dd0 || !franjaDe(dd0.d, area)) throw new Error('No encuentro ' + area + ' ese día.');
-      const semana = !!(mas && mas.misma), X = {};
+      const semana = !!(mas && mas.misma), prof = !!(mas && mas.prof), cat = prof ? 'p' : 'v', X = {};
       (semana ? mas.dias : [fecha]).forEach(d => { const x = diaDe(L, d), f = x && x.sem === dd0.sem && franjaDe(x.d, area); if (f) X[d] = { sem: x.sem, d: x.d, f }; });
       const ds = Object.keys(X).sort(); if (!ds.length) throw new Error('Elige al menos un día.');
       const puestos0 = []; L.semanas.forEach(sem => sem.dias.forEach(d => d.franjas.forEach(fr => fr.plazas.forEach(p => { if (!esVacante(p.nombre)) puestos0.push(p); }))));
@@ -1421,7 +1466,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         if (p.sexo) conSexo++;
         const kv = numDe(p.ba) || norm(p.nombre);
         if (vistos[kv]) return;
-        const esConyuge = !!conyuge[norm(p.nombre)], soloPadre = b.codigo === 'P' && !esConyuge;
+        const esConyuge = !!conyuge[norm(p.nombre)], soloPadre = !prof && b.codigo === 'P' && !esConyuge;
+        if (prof && b.codigo !== 'P') return;
         if (soloPadre && !hijos.some(h => h.padres.some(x => mismo(x, p)))) return;   // profesionales: solo si acompañan a su cónyuge o a un hijo menor
         if (!ds.some(d => puede(p, d))) return;
         const v = vecesDe(p);
@@ -1431,17 +1477,17 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       }));
       if (!conSexo) throw new Error('Para autocompletar hace falta la columna "Sexo" (Hermano/Hermana o H/M) en las listas.');
       // orden: cónyuges de quien ya viene · su oficio es este · nunca ha venido · menos días · menos veces puesto
-      cand.sort((x, y) => x.cy - y.cy || x.sabe - y.sabe || (x.a ? 1 : 0) - (y.a ? 1 : 0) || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
+      cand.sort((x, y) => (prof ? x.sabe - y.sabe : 0) || x.cy - y.cy || x.sabe - y.sabe || (x.a ? 1 : 0) - (y.a ? 1 : 0) || x.a - y.a || x.v - y.v || x.nombre.localeCompare(y.nombre, 'es'));
       const enOficio = (p, d) => X[d].f.plazas.some(q => !esVacante(q.nombre) && mismo(q, p));
       const plan = planificar({ dias: ds, nH, nM, cand, acomp, puede, semana, enOficio,
         esta: (x, d) => filasDe(X[d].d, x).some(q => { const e = estadoDe(L, X[d].sem, X[d].d, q.p); return e.estado !== 'ANULADO' && e.asis !== 'No vino'; }),
         orden: (p, dd) => [ds.some(d => enOficio(p, d)) ? 0 : 1, -dd.length, dd.some(d => esTotal(dispEn(p, d).hoy)) ? 0 : 1] });
       plan.semana = semana;
-      if (!plan.quienes.length) throw new Error('Nadie de la lista importada que cumpla lo pedido ha dicho que puede ' + (semana ? 'esos días.' : 'ese día.') + finPlan(Object.assign({}, plan, { semana: false }), area));
-      const c = [], pistas = {}, LIBRE = p => p.vacante && catDe(p) === 'v';
+      if (!plan.quienes.length) throw new Error((prof ? 'Ningún profesional de la lista importada' : 'Nadie de la lista importada') + ' que cumpla lo pedido ha dicho que puede ' + (semana ? 'esos días.' : 'ese día.') + finPlan(Object.assign({}, plan, { semana: false }), area));
+      const c = [], pistas = {}, LIBRE = p => p.vacante && catDe(p) === cat;
       // primero se amplían los días sin sitio (mueve filas) y después se escribe todo con las filas ya en su lugar
       const amplia = {};
-      ds.forEach(d => { const x = X[d], n = plan.pon[d].length - x.f.plazas.filter(LIBRE).length; if (n > 0) { const cnt = cuenta(x.f); cnt.v += n; amplia[x.d.k] = cnt; } });
+      ds.forEach(d => { const x = X[d], n = plan.pon[d].length - x.f.plazas.filter(LIBRE).length; if (n > 0) { const cnt = cuenta(x.f); cnt[cat] += n; amplia[x.d.k] = cnt; } });
       if (Object.keys(amplia).length) await colocar(dd0.sem.nombre, X[ds[0]].f.nombre, amplia);
       const L2 = await leer(); let puestos = 0; const metidos = [];
       ds.forEach(d => {
@@ -1451,9 +1497,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await escribir(c);
       if (Object.keys(pistas).length) await appSet(L, pistas);
       const pedidos = [].concat(...ds.map(d => plan.pon[d])).length, sinFila = puestos < pedidos ? ' La franja del Excel no tiene más filas.' : '';
-      if (semana) return { msg: finPlan(plan, area) + ' Sin confirmar.' + sinFila };
+      const otroOf = prof ? metidos.filter((p, i) => p.sabe && p.areas && metidos.indexOf(p) === i) : [], ojo = otroOf.length ? ' Revisa el oficio, en la lista ponen otro: ' + pocos(otroOf.map(p => p.nombre + ' (' + p.areas + ')')) + '.' : '';
+      if (semana) return { msg: finPlan(plan, area) + ' Sin confirmar.' + sinFila + ojo };
       const cH = metidos.filter(x => x.sexo === 'H').length, cM = puestos - cH;
-      return { msg: 'Añadidos ' + cH + (cH === 1 ? ' hermano' : ' hermanos') + ' y ' + cM + (cM === 1 ? ' hermana' : ' hermanas') + ' a ' + area + ', sin confirmar.' + (sinFila || (cH < nH || cM < nM ? ' No había más disponibles.' : '')) + finPlan(plan, area) };
+      return { msg: 'Añadidos ' + cH + (cH === 1 ? ' hermano' : ' hermanos') + ' y ' + cM + (cM === 1 ? ' hermana' : ' hermanas') + ' a ' + area + ', sin confirmar.' + (sinFila || (cH < nH || cM < nM ? ' No había más disponibles.' : '')) + finPlan(plan, area) + ojo };
     }),
 
     // Compara el archivo de asistencias con los confirmados de cada día, sin guardar nada. fechaDef: día que se aplica si el archivo no trae fechas
@@ -1637,7 +1684,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         await ctx.sync();
       });
       const otra = personas.filter(x => BOLSAS.some(q => q.codigo !== codigo && L.otras[q.hoja] && L.otras[q.hoja].values.slice(1).some(f => { const cc = L.otras[q.hoja].values[0].map(norm); return t(f[cc.indexOf('nombre')]) && mismo({ nombre: t(f[cc.indexOf('nombre')]), ba: f[cc.indexOf('ba')] }, { nombre: x.o.Nombre, ba: x.o.BA }); }))).map(x => x.o.Nombre);
-      return { msg: bol.titulo + ': ' + nu + ' nuevos, ' + act + ' actualizados. No se ha borrado a nadie.' + (otra.length ? ' Ya estaban también en otra lista: ' + pocos(otra) + '.' : '') + (choques.length ? ' OJO, están puestos en días que no pueden: ' + pocos(choques) + '.' : '') };
+      return { msg: bol.titulo + ': ' + nu + ' nuevos, ' + act + ' actualizados. No se ha borrado a nadie.' + (otra.length ? ' Están también en otra lista, y el panel los enseña una sola vez: ' + pocos(otra) + '.' : '') + (choques.length ? ' OJO, están puestos en días que no pueden: ' + pocos(choques) + '.' : '') };
     }),
 
     importarListas: () => Promise.reject(new Error('En Excel las listas se pegan directamente en las pestañas Profesionales, NoProfesionales y NoA2.')),
@@ -1646,7 +1693,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   // Datos de la persona al ponerla en una plaza: P/NP según su lista, L/A2 según su BA (empieza por A = local)
   function datosPersona(per, plaza) {
     const ba = t(per.ba);
-    const loc = /^a/i.test(ba) ? 'L' : (/^\d/.test(ba) ? 'A2' : (per.local || plaza.loc || ''));
+    const loc = /^a/i.test(ba) ? 'L' : (/^\d/.test(ba) ? 'A2' : (per.codigo === 'NOA2' || /^l/i.test(t(per.local)) ? 'L' : /^a-?2/i.test(t(per.local)) ? 'A2' : plaza.loc || ''));
     const tipo = per.codigo ? (per.codigo === 'P' ? 'P' : 'NP') : (per.tipo || plaza.tipo || 'NP');
     return { nombre: per.nombre, ba, tel: t(per.tel), tipo, loc, conf: 'NC' };
   }
@@ -1823,6 +1870,19 @@ function persona(nombre, ba) { const bp = bolsaDe(nombre, ba); return bp ? bp.p 
 const lunesUI = f => { const d = fD(f); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
 function dispSemana(p, f) { return !!(p && p.fechas) && Object.keys(p.fechas).some(x => lunesUI(x) === lunesUI(f) && !/^no \(avis/i.test(p.fechas[x])); }
 function dispDe(p, f) { if (p && p.fechas && /^no \(avis/i.test(p.fechas[f] || '')) return p.fechas[f]; if (p && comNo(p, f)) return 'No (su comentario)'; if (dispSemana(p, f)) { const v = p.fechas[f]; return !v || v === '-' ? '' : v; } return p && p.disp ? (p.disp[fD(f).getDay()] || '') : ''; }
+// Profesional o no, y si es local: lo que sale en la tarjeta (corto) y en la ficha. Si está en dos listas, los dos datos juntos
+function etiquetas(bp, h, corta) {
+  if (!bp) return [h && h.tipoReq, h && h.localReq === 'L' ? 'Local' : h && h.localReq].filter(Boolean);
+  const c = bp.b.codigo, p = bp.p, nom = c === 'P' ? 'Profesional' : 'No profesional';
+  if (c === 'NOA2') return [p.etq || 'Local'];
+  if ((p.listas || []).indexOf('NOA2') >= 0) return [nom + ' - Local'];
+  return [corta ? c : nom, p.etq].filter(Boolean);
+}
+// Días en que ha venido o está puesto, aparte del día que se mira
+function historia(p, f) {
+  const o = (p.puestos || []).filter(d => d !== f), fut = o.filter(d => d >= hoyIso()), ver = fut.length ? fut : p.dias ? [] : o;
+  return [p.dias ? p.dias + (p.dias === 1 ? ' día' : ' días') + ' en el proyecto' : o.length ? '' : 'no ha venido nunca', ver.length ? 'puesto el ' + ver.slice(0, 3).map(corto).join(', ') + (ver.length > 3 ? ' y ' + (ver.length - 3) + ' más' : '') : ''].filter(Boolean).join(' · ');
+}
 function hayDisp(p) { return !!(p && p.disp && p.disp.some(Boolean)); }
 function marcas(h) {
   const p = persona(h.nombre, h.ba), out = [], d = dispDe(p, h.fecha);
@@ -2077,14 +2137,13 @@ function vArea(f, a, desk) {
 
 function tarjetaPersona(h) {
   const nv = noCuenta(h), bp = bolsaDe(h.nombre, h.ba), st = estTxt(h), I = "'" + esc(h.id) + "'";
-  const tipo = bp ? (bp.b.codigo === 'NOA2' ? 'NO A2' : bp.b.codigo) : (h.tipoReq || ''), loc = bp && bp.p.local ? bp.p.local : (h.localReq || '');
   const b2 = conMarca(h.fecha)
     ? '<button class="btn okb ' + (h.asis === 'Asistió' ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[' + I + ',\'Asistió\']).catch(()=>{})">✓ Asistió</button><button class="btn badb ' + (h.asis === 'No vino' ? 'on' : '') + '" onclick="llamar(\'marcarAsistencia\',[' + I + ',\'No vino\']).catch(()=>{})">✗ No vino</button>'
     : '<button class="btn okb ' + (h.conf === 'C' ? 'on' : '') + '" onclick="llamar(\'marcarConfirmado\',[' + I + ',\'C\']).catch(()=>{})">C · Confirmado</button><button class="btn" ' + (h.conf === 'C' ? '' : 'style="background:var(--line2)"') + ' onclick="llamar(\'marcarConfirmado\',[' + I + ',\'NC\']).catch(()=>{})">NC · Sin confirmar</button>';
   return '<div class="person ' + (nv ? 'no' : '') + '">' +
     '<button class="top" onclick="ir({t:\'ficha\',id:' + I + '})"><div class="av">' + esc(ini(h.nombre)) + '</div>' +
       '<div style="flex:1;min-width:0"><div class="pname" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) + '</div>' +
-      '<div class="tags">' + (tipo ? '<span class="tag">' + esc(tipo) + '</span>' : '') + (loc ? '<span class="tag">' + esc(loc) + '</span>' : '') + (h.resp === 'R' ? '<span class="tag r">RESP.</span>' : '') +
+      '<div class="tags">' + etiquetas(bp, h, true).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + (h.resp === 'R' ? '<span class="tag r">RESP.</span>' : '') +
         '<span class="note" style="font-weight:600;color:' + st[1] + '">' + st[0] + (h.aviso && !anulado(h) ? ' · escrito el ' + corto(h.aviso) : '') + '</span></div>' + menorLinea(h) + cmt(h) + '</div></button>' +
     (anulado(h) ? '' : '<div class="two">' + b2 + '</div>') +
     '<button class="btn" style="min-height:38px;font-size:13px" onclick="waDlg(' + I + ')">' + ICON.wa + (anulado(h) ? 'WhatsApp: avisar de la anulación' : pideConf(h) ? 'WhatsApp: pedir confirmación' : 'WhatsApp') + '</button>' +
@@ -2185,7 +2244,6 @@ function vFicha(id, desk) {
   const pareja = parejaDe(bp && bp.p);
   const semana = S.data.huecos.filter(x => x.semana === h.semana && norm(x.nombre) === norm(h.nombre) && !otroNum(x.ba, h.ba));
   const aus = semana.filter(x => x.asis === 'No vino').length;
-  const tipo = bp ? bp.b.titulo : (h.tipoReq === 'P' ? 'Profesional' : 'No profesional');
   const tel = h.tel || (bp && bp.p.tel) || '';
   const todo = S.data.huecos.filter(x => norm(x.nombre) === norm(h.nombre) && !otroNum(x.ba, h.ba));
   const hV = todo.filter(x => x.asis === 'Asistió').length, hN = todo.filter(x => x.asis === 'No vino').length;
@@ -2201,11 +2259,12 @@ function vFicha(id, desk) {
     '<section class="pad">' +
       '<div style="display:flex;gap:14px;align-items:center"><div class="av big">' + esc(ini(h.nombre)) + '</div>' +
       '<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><h1 style="margin:0;font-size:22px;font-weight:700">' + esc(h.nombre) + '</h1>' +
-      '<div class="tags"><span class="tag">' + esc(tipo) + '</span>' + ((bp && bp.p.local) || h.localReq ? '<span class="tag">' + esc((bp && bp.p.local) || h.localReq) + '</span>' : '') +
+      '<div class="tags">' + etiquetas(bp, h).map(x => '<span class="tag">' + esc(x) + '</span>').join('') +
       (h.resp === 'R' ? '<span class="tag r">Responsable</span>' : '') + '</div></div></div>' +
       menorFicha(h) + parejaTxt +
       '<div class="panel">' +
         '<div class="kv"><span>Nº BA</span><span>' + esc(h.ba || (bp && bp.p.ba) || '—') + '</span></div>' +
+        (p && (p.listas || []).length > 1 ? '<div class="kv"><span>Está en varias listas</span><span>' + esc(S.data.bolsas.filter(b => p.listas.indexOf(b.codigo) >= 0).map(b => b.titulo).join(', ')) + '</span></div>' : '') +
         '<div class="kv"><span>Teléfono</span><span>' + esc(tel || '—') + '</span></div>' +
         '<div class="kv"><span>' + esc(largo(h.fecha)) + '</span><span>' + esc(h.area) + ' · fila ' + h.fila + '</span></div><div class="kv"><span>Estado</span><span style="color:' + estTxt(h)[1] + '">' + estTxt(h)[0] + '</span></div>' + (h.aviso ? '<div class="kv"><span>Se le ha escrito</span><span>' + esc(corto(h.aviso)) + '</span></div>' : '') +
         '<div class="kv"><span>Esta semana</span><span>' + semana.length + (semana.length === 1 ? ' día' : ' días') + ' · ' + aus + (aus === 1 ? ' ausencia' : ' ausencias') + '</span></div>' +
@@ -2405,20 +2464,24 @@ function crearSemanaOk(p) {
 let AU = [];
 const chipsAuto = () => autoDias.map(d => '<button class="optday ' + (AU.indexOf(d) >= 0 ? 'on' : '') + '" onclick="AU=AU.indexOf(\'' + d + '\')>=0?AU.filter(x=>x!==\'' + d + '\'):AU.concat(\'' + d + '\');document.getElementById(\'au-d\').innerHTML=chipsAuto()">' + DOW[fD(d).getDay()] + ' ' + fD(d).getDate() + '</button>').join('');
 let autoDias = [];
+let AUP = false;
+const chipsProf = () => [[false, 'No profesionales'], [true, 'Profesionales']].map(x => '<button class="' + (AUP === x[0] ? 'on' : '') + '" onclick="AUP=' + x[0] + ';document.getElementById(\'au-p\').innerHTML=chipsProf();document.getElementById(\'au-pn\').style.display=AUP?\'\':\'none\'">' + x[1] + '</button>').join('');
 function autoDlg(f, a) {
+  AUP = false;
   autoDias = semanaFechas(f).filter(d => (d === f || d >= hoyIso()) && areasDe(d).indexOf(a) >= 0); AU = autoDias.slice();
   // «Preferiblemente la misma hermana» en la nota de un puesto: la casilla sale ya marcada
   const pide = semanaFechas(f).some(d => huecosDe(d, a).some(h => /\bmism[ao]s?\b/i.test((h.pista || '') + ' ' + (h.notas || ''))));
   const x = resumenArea(f, a);
   abrirHoja(cab('Autocompletar ' + esc(a)) +
     '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán huecos') + '. Elige voluntarios disponibles ese día (total o parcial): primero el cónyuge de quien ya viene, después quien tiene este oficio en la lista, luego quien no ha venido nunca y, al final, de menos a más días. Nunca repite a alguien ese día. A un menor de edad solo lo pone si su padre o su madre ya está ese día o caben los dos.</p>' +
+    '<div class="tabs2" id="au-p" style="grid-template-columns:1fr 1fr" aria-label="A quién buscar">' + chipsProf() + '</div><span class="sub" id="au-pn" style="display:none">Solo de la lista de Profesionales. Van a puestos de profesional, primero quienes tienen este oficio en la lista.</span>' +
     '<div class="rowin"><label for="au-h">Hermanos</label><input class="inp" id="au-h" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
     '<div class="rowin"><label for="au-m">Hermanas</label><input class="inp" id="au-m" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
     '<label class="rowin" style="cursor:pointer"><span style="flex:1;font-size:14px;font-weight:600">Mejor la misma persona toda la semana' + (pide ? '<br><span class="note" style="font-weight:400;color:var(--warn)">Lo pide la nota de un puesto de este oficio</span>' : '') + '</span><input type="checkbox" id="au-s" style="width:22px;height:22px" ' + (pide ? 'checked' : '') + ' onchange="document.getElementById(\'au-b\').style.display=this.checked?\'\':\'none\'"></label>' +
     '<div class="stack" id="au-b" style="display:' + (pide ? '' : 'none') + '"><span class="sub">Pon arriba cuántos necesitas cada día. Primero sigue quien ya está en este oficio esa semana, luego quien puede más días y, a igualdad, quien tiene disponibilidad total.</span><div id="au-d" style="display:flex;gap:6px;flex-wrap:wrap">' + chipsAuto() + '</div></div>' +
     '<label class="rowin" style="cursor:pointer"><span style="flex:1;font-size:14px;font-weight:600">Solo quienes no han venido ni están puestos otro día</span><input type="checkbox" id="au-n" style="width:22px;height:22px"></label><button class="btn pri" onclick="autoOk(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Autocompletar</button>');
 }
-function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')), nv = document.getElementById('au-n').checked; if (!h && !m) { toast('Indica cuántos hermanos y cuántas hermanas.', true); return; } const mas = document.getElementById('au-s').checked ? { misma: true, dias: AU.slice().sort() } : null; if (mas && !mas.dias.length) { toast('Elige al menos un día.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m, nv, mas]).catch(() => {}); }
+function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')), nv = document.getElementById('au-n').checked; if (!h && !m) { toast('Indica cuántos hermanos y cuántas hermanas.', true); return; } const mas = document.getElementById('au-s').checked ? { misma: true, dias: AU.slice().sort() } : AUP ? {} : null; if (mas && mas.misma && !mas.dias.length) { toast('Elige al menos un día.', true); return; } if (AUP) mas.prof = true; cerrarHoja(); llamar('autocompletar', [f, a, h, m, nv, mas]).catch(() => {}); }
 
 function comentarioDlg(id) {
   const h = S.data.huecos.find(x => x.id === id), bp = bolsaDe(h.nombre, h.ba);
@@ -2555,17 +2618,18 @@ function vAnadir(ctx, desk) {
     return { p, en, noDisp, dd, orden: en ? 2 : (noDisp ? 3 : (dd ? 0 : 1)) };
   }).sort((u, v) => u.orden - v.orden || u.p.nombre.localeCompare(v.p.nombre, 'es'));
   const filas = filas0.filter(({ p }) => !q || norm(p.nombre + ' ' + p.ba + ' ' + p.areas + ' ' + p.notas).indexOf(q) >= 0);
-  // En las listas de no profesionales salen solo quienes han dicho que pueden ese día. Haber venido otras semanas no cuenta: esos van aparte, por si se les quiere invitar
-  const esVol = b.codigo !== 'P', puede = r => r.orden === 0, antes = r => r.p.dias > 0 && r.orden !== 0 && r.orden !== 2 && !r.noDisp;
-  const nPueden = esVol ? filas0.filter(puede).length : 0, nAntes = esVol ? filas0.filter(antes).length : 0;
-  const rows = filas.filter(r => q || !esVol || (S.verAntes ? antes(r) : puede(r))).map(r => {
+  // En las tres listas salen solo quienes han dicho que pueden ese día. Quien ha venido o está puesto otro día sin haberlo dicho va aparte, para buscarlo o invitarlo
+  const puede = r => r.orden === 0, antes = r => r.orden === 1 && (r.p.dias > 0 || (r.p.puestos || []).some(d => d !== f)), cargada = !!((S.data.config.listas || {})[b.codigo]);
+  const nPueden = filas0.filter(puede).length, nAntes = filas0.filter(antes).length;
+  const rows = filas.filter(r => q || (S.verAntes ? antes(r) : puede(r))).map(r => {
     const p = r.p;
-    const meta = [p.local, p.ba ? 'BA ' + p.ba : '', p.areas, p.dias ? p.dias + (p.dias === 1 ? ' día' : ' días') + ' en el proyecto' : 'no ha venido nunca'].filter(Boolean).join(' · ');
+    const doble = (p.listas || []).indexOf('NOA2') >= 0 && b.codigo !== 'NOA2';
+    const meta = [doble ? etiquetas({ b, p })[0] : '', doble && p.etq === 'Local' ? '' : p.etq, p.ba ? (/^a\d/i.test(p.ba) ? '' : 'BA ') + p.ba : '', p.areas, historia(p, f)].filter(Boolean).join(' · ');
     let avail, col, btn;
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button>'; }
     else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : /comentario/.test(r.dd) ? 'No puede ese día, por su comentario: ' + comTxt(p) : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
-    else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|disponibilidad total|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else { avail = (r.dd ? 'Disponible ' : 'No ha dicho si puede el ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|disponibilidad total|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
     return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span>' + (esMenor(p, f) || esTotalUI(r.dd) ? '<div class="tags" style="flex-wrap:wrap">' + (esMenor(p, f) ? '<span class="tag" style="border-color:var(--bad);color:var(--bad)">' + esc(p.nac ? edadTxt(p, f) : 'Menor') + (padresTxt(p) ? ' · con ' + esc(padresTxt(p)) + (padreEn(p, f) ? ' (ya está)' : '') : ' · no consta con quién') + '</span>' : '') + (esTotalUI(r.dd) ? '<span class="tag" style="border-color:var(--ok);color:var(--ok)">Disponibilidad total</span>' : '') + '</div>' : '') + '<span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
   }).join('');
@@ -2575,9 +2639,9 @@ function vAnadir(ctx, desk) {
       '<div style="flex:1"><h1 style="font-size:19px">Añadir a ' + esc(a) + '</h1><span class="sub">' + esc(largo(f)) + ' · ' + falta + '</span></div></div>' +
     '<div class="tabs2" role="tablist" aria-label="Bolsa">' + S.data.bolsas.map((bb, i) => '<button role="tab" class="' + (i === S.bolsaTab ? 'on' : '') + '" onclick="S.bolsaTab=' + i + ';pintar()">' + esc(bb.titulo) + '</button>').join('') + '</div>' +
     '<label class="search">' + ICON.search16 + '<input id="qb" aria-label="Buscar en la bolsa" placeholder="Nombre, BA o especialidad" value="' + esc(S.q) + '" oninput="S.q=this.value;pintar()"></label>' +
-    (esVol ? '<div class="tabs2" style="grid-template-columns:1fr 1fr" aria-label="Quién sale en la lista"><button class="' + (S.verAntes ? '' : 'on') + '" onclick="S.verAntes=false;S.q=\'\';pintar()">Pueden ese día (' + nPueden + ')</button><button class="' + (S.verAntes ? 'on' : '') + '" onclick="S.verAntes=true;S.q=\'\';pintar()">Vinieron antes (' + nAntes + ')</button></div><button class="btn" onclick="otroDlg()">+ Escribir nombre o número</button>' : '') +
-    '<span class="sub">' + (q ? 'Busco en todos: lista importada y semanas anteriores' : !esVol ? b.gente.length + ' personas · primero las disponibles ese día' : S.verAntes ? 'Vinieron otras semanas. No han dicho que puedan ese día: pregúntales antes' : 'De la lista importada: han dicho que pueden y aún no están puestos') + '</span></header>' +
-    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">' + (q || !esVol ? 'No hay nadie con ese filtro.' : S.verAntes ? 'No hay nadie más de otras semanas.' : 'Nadie de la lista importada ha dicho que puede ese día, o ya están todos puestos.') + '</p>') + '</div>';
+    '<div class="tabs2" style="grid-template-columns:1fr 1fr" aria-label="Quién sale en la lista"><button class="' + (S.verAntes ? '' : 'on') + '" onclick="S.verAntes=false;S.q=\'\';pintar()">Pueden ese día (' + nPueden + ')</button><button class="' + (S.verAntes ? 'on' : '') + '" onclick="S.verAntes=true;S.q=\'\';pintar()">Vinieron o vienen (' + nAntes + ')</button></div><button class="btn" onclick="otroDlg()">+ Escribir nombre o número</button>' +
+    '<span class="sub">' + (q ? 'Busco en todos: lista importada y semanas anteriores' : S.verAntes ? 'Han venido o están puestos otro día. No han dicho que puedan este: pregúntales antes' : 'De la lista importada: han dicho que pueden y aún no están puestos') + '</span></header>' +
+    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">' + (q ? 'No hay nadie con ese filtro.' : S.verAntes ? 'No hay nadie más de otros días.' : !cargada ? 'Aún no has cargado la lista «' + esc(b.titulo) + '». Hazlo en ☰ › Importar archivo. Mientras tanto, mira en «Vinieron o vienen».' : 'Nadie de la lista importada ha dicho que puede ese día, o ya están todos puestos.') + '</p>') + '</div>';
 }
 function ctxAnadir() { return S.pila[S.pila.length - 1]; }
 // Alguien que no está en la lista: se escribe el nombre o el número; si el número ya es conocido, manda el nombre que hay en el Excel
@@ -2777,7 +2841,7 @@ function vBuscar() {
       const hs = porPersona[n].sort((a,b)=>a.fecha.localeCompare(b.fecha));
       return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n) + '</h2></div>' + dispDeNombre(n, hs) +
         '<div class="stack"><span class="lab">DÍAS EN LA PLANIFICACIÓN</span>' + hs.map(h => '<button class="opt" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span>' + esc(largo(h.fecha)) + '</span><span style="font-weight:600">' + esc(h.area) + (anulado(h) ? ' · anulado' : h.asis === 'No vino' ? ' · no vino' : '') + '</span></button>').join('') + '</div></div>';
-    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span>' + dispFuturaHtml(x.p) + '</div>' +
+    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(etiquetas(x).join(' · ')) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span>' + dispFuturaHtml(x.p) + '</div>' +
       (x.p.tel ? '<a class="btn" href="tel:' + esc(telDig(x.p.tel)) + '" aria-label="Llamar">' + ICON.phone + '</a>' : '') + '</div>').join('');
     if (!res) res = '<p class="note">Nadie coincide con «' + esc(S.qBuscar) + '».</p>';
   } else res = '<p class="note">Escribe al menos dos letras del nombre.</p>';

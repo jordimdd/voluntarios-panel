@@ -1994,7 +1994,7 @@ function vFicha(id, desk) {
       '<div class="tags"><span class="tag">' + esc(tipo) + '</span>' + (h.gc ? '<span class="tag r">Miembro GC3</span>' : '') + '</div></div></div>' +
       menorFicha(h) + parejaTxt +
       '<div class="panel">' +
-        '<div class="kv"><span>' + (/^a\d/i.test(h.ba) ? 'Local sin A2' : 'Nº BA') + '</span><span>' + esc(h.ba || (bp && bp.p.ba) || '—') + '</span></div>' +
+        '<div class="kv"><span>' + (/^a\d/i.test(h.ba) ? 'Local (sin A2)' : 'Nº BA') + '</span><span>' + esc(h.ba || (bp && bp.p.ba) || '—') + '</span></div>' +
         '<div class="kv"><span>Teléfono</span><span>' + esc(tel || '—') + '</span></div>' +
         '<div class="kv"><span>' + esc(largo(h.fecha)) + '</span><span>' + esc(h.area) + ' · fila ' + h.fila + '</span></div>' +
         '<div class="kv"><span>Estado</span>' + estHtml(h) + '</div>' +
@@ -2350,7 +2350,7 @@ function vAnadir(ctx, desk) {
   const nPueden = esVol ? filas0.filter(puede).length : 0, nAntes = esVol ? filas0.filter(antes).length : 0;
   const rows = filas.filter(r => q || !esVol || (S.verAntes ? antes(r) : puede(r))).map(r => {
     const p = r.p;
-    const meta = [/^a\d/i.test(p.ba) ? 'Local sin A2 · ' + p.ba : p.ba ? 'BA ' + p.ba : 'sin número', p.puesto, p.dias ? p.dias + (p.dias === 1 ? ' día' : ' días') + ' en el proyecto' : 'no ha venido nunca'].filter(Boolean).join(' · ');
+    const meta = [/^a\d/i.test(p.ba) ? 'Local · ' + p.ba : p.ba ? 'A2 · BA ' + p.ba : 'sin número', p.puesto, p.dias ? p.dias + (p.dias === 1 ? ' día' : ' días') + ' en el proyecto' : 'no ha venido nunca'].filter(Boolean).join(' · ');
     let avail, col, btn;
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button><button class="btn" title="Segundo puesto el mismo día: cuenta 0" onclick="asignarP(' + S.bolsaTab + ',' + J(p.id || p.nombre) + ')">+ También</button>'; }
@@ -2365,9 +2365,9 @@ function vAnadir(ctx, desk) {
       '<div style="flex:1"><h1 style="font-size:19px">Añadir a ' + esc(a) + '</h1><span class="sub">' + esc(largo(f)) + ' · ' + falta + '</span></div></div>' +
     '<div class="tabs2" role="tablist" aria-label="Bolsa">' + S.data.bolsas.map((bb, i) => '<button role="tab" class="' + (i === S.bolsaTab ? 'on' : '') + '" onclick="S.bolsaTab=' + i + ';pintar()">' + esc(bb.titulo) + '</button>').join('') + '</div>' +
     '<label class="search">' + ICON.search16 + '<input id="qb" aria-label="Buscar en la bolsa" placeholder="Nombre o BA" value="' + esc(S.q) + '" oninput="S.q=this.value;pintar()"></label>' +
-    (esVol ? '<div class="tabs2" style="grid-template-columns:1fr 1fr" aria-label="Quién sale en la lista"><button class="' + (S.verAntes ? '' : 'on') + '" onclick="S.verAntes=false;S.q=\'\';pintar()">Pueden ese día (' + nPueden + ')</button><button class="' + (S.verAntes ? 'on' : '') + '" onclick="S.verAntes=true;S.q=\'\';pintar()">Vinieron antes (' + nAntes + ')</button></div><button class="btn" onclick="otroDlg()">+ Escribir nombre o número</button>' : '') +
-    '<span class="sub">' + (q ? 'Busco en todos: lista importada y semanas anteriores' : !esVol ? b.gente.length + ' personas · primero las libres ese día' : S.verAntes ? 'Vinieron otras semanas. No han dicho que puedan ese día: pregúntales antes' : 'De la lista importada: han dicho que pueden y aún no están puestos') + '</span></header>' +
-    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">' + (q || !esVol ? 'No hay nadie con ese filtro.' : S.verAntes ? 'No hay nadie más de otras semanas.' : 'Nadie de la lista importada ha dicho que puede ese día, o ya están todos puestos.') + '</p>') + '</div>';
+    (esVol ? '<div class="tabs2" style="grid-template-columns:1fr 1fr" aria-label="Quién sale en la lista"><button class="' + (S.verAntes ? '' : 'on') + '" onclick="S.verAntes=false;S.q=\'\';pintar()">Pueden ese día (' + nPueden + ')</button><button class="' + (S.verAntes ? 'on' : '') + '" onclick="S.verAntes=true;S.q=\'\';pintar()">Vinieron o vienen (' + nAntes + ')</button></div><button class="btn" onclick="otroDlg()">+ Escribir nombre o número</button>' : '') +
+    '<span class="sub">' + (q ? 'Busco en todos: lista importada y semanas anteriores' : !esVol ? b.gente.length + ' personas · primero las libres ese día' : S.verAntes ? 'Han venido o están puestos otro día. No han dicho que puedan este: pregúntales antes' : 'De la lista importada: han dicho que pueden y aún no están puestos') + '</span></header>' +
+    '<div class="list" style="padding-top:12px">' + (rows || '<p class="note">' + (q || !esVol ? 'No hay nadie con ese filtro.' : S.verAntes ? 'No hay nadie más de otros días.' : 'Nadie de la lista importada ha dicho que puede ese día, o ya están todos puestos.') + '</p>') + '</div>';
 }
 function ctxAnadir() { return S.pila[S.pila.length - 1]; }
 // Alguien que no está en la lista: se escribe el nombre o el número; si el número ya es conocido, manda el nombre que hay en el Excel
