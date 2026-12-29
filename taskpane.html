@@ -978,13 +978,17 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         const libres = f.plazas.filter(p => !(p.pedida && !p.vacante));
         let j = 0;
         const poner = o => c.push(...celdasPlaza(sem, d, libres[j++], o));
+        // las vacantes que ya había conservan su nota («preferiblemente la misma hermana…») y su L/A2; si sobran, se quedan antes las que tienen nota
+        const previas = { r: [], p: [], v: [] }; f.plazas.forEach(p => { if (p.pedida && p.vacante) previas[catDe(p)].push(p); });
+        Object.keys(previas).forEach(q => { if (previas[q].length > vac[q]) previas[q].sort((a, b) => (pistaDe(b) ? 1 : 0) - (pistaDe(a) ? 1 : 0)); });
+        const vacia = (q, o) => { const p = previas[q].shift(); return Object.assign({ loc: p ? p.loc : '', nombre: 'Vacante', ba: p ? pistaDe(p) : '', tel: '', conf: '' }, o); };
         for (let x = 0; x < vac.r; x++) {
           const per = rNom[x];
           poner(per ? { resp: 'R', tipo: per.tipo || 'P', loc: per.loc || '', nombre: per.nombre, ba: per.ba || '', tel: per.tel || '', conf: 'NC' }
-                    : { resp: 'R', tipo: 'P', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
+                    : vacia('r', { resp: 'R', tipo: 'P' }));
         }
-        for (let x = 0; x < vac.p; x++) poner({ resp: '', tipo: 'P', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
-        for (let x = 0; x < vac.v; x++) poner({ resp: '', tipo: 'NP', loc: '', nombre: 'Vacante', ba: '', tel: '', conf: '' });
+        for (let x = 0; x < vac.p; x++) poner(vacia('p', { resp: '', tipo: 'P' }));
+        for (let x = 0; x < vac.v; x++) poner(vacia('v', { resp: '', tipo: 'NP' }));
         while (j < libres.length) poner(LIBERAR);
       }
       if (!cambio) {
@@ -1278,12 +1282,17 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { totales: true };
     }),
 
-    anadirHueco: (fecha, area, tipo) => operar(async L => {
-      const dd = diaDe(L, fecha), f = dd && franjaDe(dd.d, area);
-      if (!f) throw new Error('No encuentro ' + area + ' ese día.');
-      const cnt = cuenta(f); cnt[tipo === 'P' ? 'p' : 'v']++;
-      await colocar(dd.sem.nombre, f.nombre, { [dd.d.k]: cnt });
-      return { msg: 'Hueco añadido en ' + f.nombre };
+    // fechas: un día o varios · n: cuántos huecos iguales cada día. Las filas nuevas ocupan toda la semana
+    anadirHueco: (fechas, area, tipo, n) => operar(async L => {
+      const ds = [].concat(fechas), porHoja = {}; n = Math.max(1, Math.min(60, Math.floor(Number(n)) || 1));
+      ds.forEach(fecha => {
+        const dd = diaDe(L, fecha), f = dd && franjaDe(dd.d, area);
+        if (!f) throw new Error('No encuentro ' + area + ' el ' + corto(fecha) + '.');
+        const cnt = cuenta(f); cnt[tipo === 'P' ? 'p' : 'v'] += n;
+        (porHoja[dd.sem.nombre] = porHoja[dd.sem.nombre] || {})[dd.d.k] = cnt;
+      });
+      for (const hoja of Object.keys(porHoja)) await colocar(hoja, area, porHoja[hoja]);
+      return { msg: (n === 1 ? 'Hueco añadido en ' : n + ' huecos añadidos en ') + area + (ds.length > 1 ? ', ' + ds.length + ' días' : '') };
     }),
 
     guardarNota: (id, texto) => operar(async L => { const x = buscar(L, id); await appSet(L, conEstado(L, x, { notas: String(texto || '').slice(0, 500) })); }),
@@ -2370,16 +2379,24 @@ function quitar(id, deja) {
     pintar();
   }).catch(()=>{});
 }
+// Un puesto más: solo ese día, o ese día y los que quedan de la semana con ese oficio. La fila es la misma toda la semana; donde no se pide, queda en blanco
+let PH = null;
+const diasHueco = (f, a) => semanaFechas(f).filter(d => d === f || (d >= hoyIso() && areasDe(d).indexOf(a) >= 0));
+const phAlcance = sem => { const ds = diasHueco(PH.f, PH.a); return '<span class="lab">APLICAR A</span><div class="two"><button class="btn' + (sem ? '' : ' okb on') + '" onclick="phSem(false)">Solo este día</button><button class="btn' + (sem ? ' okb on' : '') + '" onclick="phSem(true)">Toda la semana</button></div>' +
+  '<span class="sub">' + (sem ? 'Se añade ' + (ds.length === 1 ? 'el ' : 'en ' + ds.length + ' días: ') + ds.map(corto).join(', ') + '.' : 'Los demás días la fila queda en blanco, así el oficio ocupa las mismas filas toda la semana.') + '</span>'; };
+function phSem(v) { PH.sem = v; document.getElementById('ph-s').innerHTML = phAlcance(v); }
+const phDias = (f, a) => PH && PH.sem ? diasHueco(f, a) : [f];
 function pedirHueco(f, a) {
+  PH = { f, a, sem: false };
   abrirHoja('<div class="grab"></div><h2>Añadir un hueco en ' + esc(a) + '</h2><span class="sub">' + esc(largo(f)) + '</span>' +
-    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">Voluntario</button></div></div>' +
+    '<div class="stack"><span class="lab">TIPO</span><div class="two"><button class="btn" id="tp-P" onclick="selTipo(\'P\')">Profesional</button><button class="btn" id="tp-NP" onclick="selTipo(\'NP\')">Voluntario</button></div></div>' + filaNum('ph-n', 'Cuántos cada día', 1) + '<div class="stack" id="ph-s">' + phAlcance(false) + '</div>' +
     '<button class="btn pri" onclick="crearHueco(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Añadir hueco vacante</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
   NH = { t: 'NP', l: '' }; selTipo('NP');
 }
 let NH = { t: 'NP', l: 'A2' };
 function selTipo(t) { NH.t = t; ['P','NP'].forEach(x => { const b = document.getElementById('tp-' + x); if (b) b.className = 'btn' + (x === t ? ' okb on' : ''); }); }
 function selLoc(l) { NH.l = l; ['L','A2'].forEach(x => { const b = document.getElementById('lc-' + x); if (b) b.className = 'btn' + (x === l ? ' okb on' : ''); }); }
-function crearHueco(f, a) { cerrarHoja(); llamar('anadirHueco', [f, a, NH.t]).catch(()=>{}); }
+function crearHueco(f, a) { const n = Number(val('ph-n')) || 0; if (n < 1) { toast('Indica cuántos huecos.', true); return; } const ds = phDias(f, a); cerrarHoja(); llamar('anadirHueco', [ds, a, NH.t, n]).catch(()=>{}); }
 
 /* ---------- v2: oficios, semanas, autocompletar, comentarios, ajustes ---------- */
 const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };

@@ -815,9 +815,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (faltan > 0) {
       const ult = x.sem.franjas.find(z => z.h === f.h).filas.slice(-1)[0];
       await insertar(x.sem.nombre, ult, Array(faltan).fill(ult));
-      L = await leer([x.sem.nombre]); x = diaDe(L, fecha); f = franjaDe(x.d, area);
+      // antes de releer: si la fila copiada estaba en negro (BUSCAR), las nuevas también lo están y no contarían como libres
       const nuevas = []; for (let r = ult; r < ult + faltan; r++) BLOQUES.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: f.zona }));
       await pintar(x.sem.nombre, nuevas, baseSolo(L, x.sem.nombre));
+      L = await leer([x.sem.nombre]); x = diaDe(L, fecha); f = franjaDe(x.d, area);
     }
     return { sem: x.sem, d: x.d, f, filas: f.plazas.filter(p => p.libre).slice(0, n) };
   }
@@ -1075,11 +1076,17 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { totales: true };
     }),
 
-    anadirHueco: (fecha, area, puesto) => operar([hojaDeFecha(fecha)], async L => {
-      const z = await filasLibres(fecha, area, 1);
-      await escribir(cel(z.sem, z.d, z.filas[0].r, { puesto }));
-      await pintar(z.sem.nombre, [{ r: z.filas[0].r, k: z.d.k, estado: 'BUSCAR', zona: z.f.zona }], baseSolo(C, z.sem.nombre));
-      return { msg: 'Puesto por cubrir añadido en ' + area };
+    // fechas: un día o varios de la misma semana · n: cuántos puestos iguales cada día. Las filas nuevas ocupan toda la semana
+    anadirHueco: (fechas, area, puesto, n) => operar([].concat(fechas).map(hojaDeFecha), async L => {
+      const ds = [].concat(fechas), hoja = diaDe(L, ds[0]).sem.nombre; n = Math.max(1, Math.min(30, Math.floor(Number(n)) || 1));
+      const falta = ds.find(d => !franjaDe(diaDe(L, d).d, area)); if (falta) throw new Error(area + ' no existe el ' + corto(falta) + '.');
+      for (const d of ds) {
+        if (d !== ds[0]) await leer([hoja]);      // las filas pueden haberse movido con el día anterior
+        const z = await filasLibres(d, area, n);
+        await escribir([].concat(...z.filas.map(p => cel(z.sem, z.d, p.r, { puesto }))));
+        await pintar(z.sem.nombre, z.filas.map(p => ({ r: p.r, k: z.d.k, estado: 'BUSCAR', zona: z.f.zona })), baseSolo(C, z.sem.nombre));
+      }
+      return { msg: (n === 1 ? 'Puesto por cubrir añadido en ' : n + ' puestos por cubrir añadidos en ') + area + (ds.length > 1 ? ', ' + ds.length + ' días' : '') };
     }),
     quitarHueco: id => operar([hojaDeId(id)], async L => {
       const x = buscar(L, id); if (x.p.nombre) throw new Error('Ese hueco ya lo ocupa ' + x.p.nombre + '.');
@@ -2107,13 +2114,21 @@ function selPuesto(id, actual, zona) {
   return '<select class="inp" id="' + id + '">' + [...new Set([actual || ''].concat(l, ['']))].map(p => '<option value="' + esc(p) + '"' + (p === (actual || '') ? ' selected' : '') + '>' + esc(p || '(sin puesto)') + '</option>').join('') + '</select>';
 }
 const zonaDe = (f, a) => S.data.zonas[f + '|' + a];
-function pedirHueco(f, a) {
+// Un puesto más: solo ese día, o ese día y los que quedan de la semana con ese oficio. La fila es la misma toda la semana; donde no se pide, queda en blanco
+let PH = null;
+const diasHueco = (f, a) => semanaFechas(f).filter(d => d === f || (d >= hoyIso() && areasDe(d).indexOf(a) >= 0));
+const phAlcance = sem => { const ds = diasHueco(PH.f, PH.a); return '<span class="lab">APLICAR A</span><div class="two"><button class="btn' + (sem ? '' : ' okb on') + '" onclick="phSem(false)">Solo este día</button><button class="btn' + (sem ? ' okb on' : '') + '" onclick="phSem(true)">Toda la semana</button></div>' +
+  '<span class="sub">' + (sem ? 'Se añade ' + (ds.length === 1 ? 'el ' : 'en ' + ds.length + ' días: ') + ds.map(corto).join(', ') + '.' : 'Los demás días la fila queda en blanco, así el oficio ocupa las mismas filas toda la semana.') + '</span>'; };
+function phSem(v) { PH.sem = v; document.getElementById('ph-s').innerHTML = phAlcance(v); }
+const phDias = (f, a) => PH && PH.sem ? diasHueco(f, a) : [f];
+function pedirHueco(f, a, sem) {
+  PH = { f, a, sem: !!sem };
   const z = zonaDe(f, a), l = z === 'apoyo' ? S.data.trabajos : S.data.puestos;
-  abrirHoja(cab('Añadir un puesto en ' + esc(a)) + '<span class="sub">' + esc(largo(f)) + '. Queda en negro (BUSCAR) hasta que pongas a alguien.</span>' +
-    '<div class="stack"><span class="lab">PUESTO</span>' + selPuesto('ph-p', z === 'apoyo' ? l[0] : l.find(p => /^pe/i.test(p)), z) + '</div>' +
+  abrirHoja(cab('Añadir un puesto en ' + esc(a)) + '<span class="sub">' + esc(largo(f)) + '. Quedan en negro (BUSCAR) hasta que pongas a alguien.</span>' +
+    '<div class="stack"><span class="lab">PUESTO</span>' + selPuesto('ph-p', z === 'apoyo' ? l[0] : l.find(p => /^pe/i.test(p)), z) + '</div>' + filaNum('ph-n', 'Cuántos cada día', 1) + '<div class="stack" id="ph-s">' + phAlcance(PH.sem) + '</div>' +
     '<button class="btn pri" onclick="crearHueco(\'' + f + '\',' + J(a) + ')">Añadir puesto por cubrir</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
 }
-function crearHueco(f, a) { const p = val('ph-p'); if (!p) { toast('Elige un puesto.', true); return; } cerrarHoja(); llamar('anadirHueco', [f, a, p]).catch(()=>{}); }
+function crearHueco(f, a) { const p = val('ph-p'); if (!p) { toast('Elige un puesto.', true); return; } const n = Number(val('ph-n')) || 0; if (n < 1) { toast('Indica cuántos puestos.', true); return; } const ds = phDias(f, a); cerrarHoja(); llamar('anadirHueco', [ds, a, p, n]).catch(()=>{}); }
 function puestoDlg(id) {
   const h = huecoDe(id);
   abrirHoja(cab('Puesto de ' + esc(h.nombre)) + '<span class="sub">' + esc(h.area) + ' · ' + esc(largo(h.fecha)) + '</span>' + selPuesto('pu-p', h.puesto, h.zona) +
@@ -2139,7 +2154,7 @@ function editarOficio(f, a) {
     '<div class="stack"><span class="lab">NOMBRE DEL OFICIO</span><input class="inp" id="ed-n" value="' + esc(a) + '"></div>' +
     '<div class="stack"><span class="lab">APLICAR A</span><div class="two"><button class="btn okb on" id="ed-d" onclick="edSem(false)">Solo este día</button><button class="btn" id="ed-s" onclick="edSem(true)">Toda la semana</button></div></div>' +
     '<button class="btn pri" onclick="guardarOficio()">Guardar nombre</button>' +
-    '<button class="btn" onclick="pedirHueco(ED.f,ED.a)">Añadir un puesto por cubrir</button>' +
+    '<button class="btn" onclick="pedirHueco(ED.f,ED.a,ED.sem)">Añadir un puesto por cubrir</button>' +
     '<button class="btn badb" onclick="quitarOficio()">Este día no hace falta</button>');
 }
 function edSem(v) { ED.sem = v; document.getElementById('ed-d').className = 'btn' + (v ? '' : ' okb on'); document.getElementById('ed-s').className = 'btn' + (v ? ' okb on' : ''); }
