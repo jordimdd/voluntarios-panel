@@ -232,7 +232,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   const RANGO = 'A1:AM' + TOPE;
   const C_GC = { nombre: 33, ba: 34, puesto: 35, trabajo: 36, hermano: 38, comentario: 39 };
   const HOJA_APP = '_App', HOJA_VOL = 'Voluntarios GC3', HOJA_ASI = 'Asistencias';
-  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas'];
+  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas', 'Nacimiento', 'Acompanante', 'DispTotal'];
   const DISP = ['', '', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
   const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -373,8 +373,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     return a;
   }
   function leerApp(v) {
-    const a = { cfg: {}, tels: [] };
-    (v || []).slice(1).forEach(r => { const k = t(r[0]); if (k.indexOf('cfg:') === 0) a.cfg[k.slice(4)] = t(r[1]); else if (k.indexOf('tel:') === 0) a.tels.push(leerTel(r[1])); });
+    const a = { cfg: {}, tels: [], men: [] };
+    (v || []).slice(1).forEach(r => { const k = t(r[0]); if (k.indexOf('cfg:') === 0) a.cfg[k.slice(4)] = t(r[1]); else if (k.indexOf('tel:') === 0) a.tels.push(leerTel(r[1])); else if (k.indexOf('men:') === 0) a.men.push(leerMen(r[1])); });
     return a;
   }
 
@@ -460,6 +460,122 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const c = cl.filter(x => parecido(k, x) && vale(porCl[x])); return c.length === 1 ? porCl[c[0]] : null;
     };
   }
+  /* ---------- menores acompañados y disponibilidad total ----------
+   * Menor: hasta el día en que cumple 18. Solo puede ir con su padre o su madre puestos ese mismo día, aunque sea en otro oficio.
+   * Los datos vienen de la lista (columnas Edad, Nacimiento y Acompanante) o de la ficha: en _App, clave «men:…» y valor «número|nacimiento, si o no|acompañante|nombre». Manda la ficha.
+   */
+  const TOTAL = 'Disponibilidad total', esTotal = v => /disponibilidad total/i.test(t(v));
+  const masAnos = (iso, n) => (Number(iso.slice(0, 4)) + n) + iso.slice(4);
+  // Fecha de nacimiento escrita de cualquier forma → aaaa-mm-dd; '' si no es una fecha o no es creíble (p. ej. la de hoy)
+  function fechaNac(v) {
+    let x = norm(v), m, a, b, d; const hoy = ahora().slice(0, 10);
+    if (/^\d{5}(\.\d+)?$/.test(x)) x = serialAIso(Number(x));
+    if ((m = x.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { a = +m[1]; b = +m[2]; d = +m[3]; }
+    else if ((m = x.match(/(\d{1,2})\s*[\/.\- ]\s*(\d{1,2})\s*[\/.\- ]\s*(\d{4}|\d{2})\b/))) { d = +m[1]; b = +m[2]; a = +m[3]; if (b > 12 && d <= 12) { const y = b; b = d; d = y; } if (a < 100) a += a > Number(hoy.slice(2, 4)) ? 1900 : 2000; }
+    else if ((m = x.match(/(\d{1,2})\s+(?:de\s+|d')?([a-z]{3})[a-z]*\.?\s+(?:de\s+|del\s+)?(\d{4})/))) { d = +m[1]; b = 'ene feb mar abr may jun jul ago sep oct nov dic gen --- --- --- mai --- --- --- set --- --- des'.split(' ').indexOf(m[2]) % 12 + 1; a = +m[3]; }
+    if (!a || !b || !d) return '';
+    const iso = a + '-' + ('0' + b).slice(-2) + '-' + ('0' + d).slice(-2), f = new Date(iso + 'T12:00:00Z');
+    return isNaN(f) || f.getUTCDate() !== d || masAnos(iso, 5) > hoy || masAnos(iso, 100) < hoy ? '' : iso;
+  }
+  const limpiaAcomp = v => { const x = t(v).replace(/\|/g, ' ').replace(/\s+/g, ' '); return /^(si|no|padre|madre|mi (padre|madre)|ningun[oa]?|nadie|n\/?a|[-.x0 ]*)$/.test(norm(x)) ? '' : x; };
+  // 'si' = menor, sin fecha · fecha = día en que cumple 18 · '' = adulto o no consta
+  function menorDe(nac, edad) {
+    if (nac === 'no') return '';
+    const iso = fechaNac(nac), e = norm(edad), n = e.match(/\d{1,3}/);
+    if (iso) return masAnos(iso, 18) > ahora().slice(0, 10) ? masAnos(iso, 18) : '';
+    return nac === 'si' || /^(soy )?menor|menos de 18|-\s*18|<\s*18/.test(e) || (n && +n[0] >= 5 && +n[0] < 18) ? 'si' : '';
+  }
+  const esMenor = (p, f) => p.men === 'si' || (!!p.men && p.men > f), menos16 = (p, f) => esMenor(p, f) && !!p.nac && masAnos(p.nac, 16) > f;
+  const claveMen = p => 'men:' + (nba(p.ba) || claveNombre(p.nombre));
+  const leerMen = v => { const x = t(v).split('|'); return { ba: x[0], nac: x[1] || '', acomp: x[2] || '', nombre: x.slice(3).join('|') }; };
+  const ponMen = (p, nac, acomp) => [nba(p.ba), nac, limpiaAcomp(acomp), t(p.nombre)].join('|');
+  function elegirMen(xs, p) { const n = nba(p.ba), k = claveNombre(p.nombre); return xs.filter(x => n && x.ba ? n === x.ba : claveNombre(x.nombre) === k).pop(); }
+  // «Juan Pérez y Ana López», un número o un nombre más corto → las personas de la lista. Lo que no se reconoce queda con el texto escrito y ok: false
+  function buscaPadres(gente) {
+    const uno = (x, hijo) => {
+      const n = (x.match(/\b(\d{7}|A\d{5,8})\b/i) || [])[1], k = claveNombre(x.replace(/\b(\d{7}|A\d{5,8})\b/i, '')), G = gente.filter(q => !mismo(q, hijo) && !q.men);
+      const uni = l => l.length && l.every(q => mismo(q, l[0])) ? l[0] : null;
+      const q = (n && G.find(q => nba(q.ba) === nba(n))) || (k && (uni(G.filter(q => claveNombre(q.nombre) === k)) || uni(G.filter(q => parecido(k, claveNombre(q.nombre))))));
+      return q ? { nombre: q.nombre, ba: q.ba, ok: true } : null;
+    };
+    return (txt, hijo) => {
+      if (!txt) return [];
+      const todo = uno(txt, hijo); if (todo) return [todo];
+      const ps = txt.split(/\s+(?:y|e|o|i)\s+|\s*[\/;&+]\s*|\s+-\s+/i).filter(Boolean), rs = ps.map(x => uno(x, hijo));
+      return rs.some(Boolean) ? rs.map((r, i) => r || { nombre: ps[i], ba: '', ok: false }) : [{ nombre: txt, ba: '', ok: false }];
+    };
+  }
+  // Quién puede ser el padre o la madre de un menor cuando el formulario no lo pregunta: por lo que dicen los comentarios (el suyo o el del adulto),
+  // por el mismo teléfono o por el apellido. Solo se propone: lo confirma quien importa. seguro: comentario o teléfono
+  function trozos(n) {
+    const lim = x => norm(x).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(w => w && !/^(de|del|la|las|los|da|dos|i|y)$/.test(w)), i = t(n).indexOf(',');
+    if (i >= 0) return { ap: lim(t(n).slice(0, i)), pi: lim(t(n).slice(i + 1)) };
+    const w = lim(n), k = w.length > 2 ? 2 : 1; return { ap: w.slice(-k), pi: w.slice(0, -k) };
+  }
+  function proponPadres(m, gente) {
+    const M = trozos(m.nombre), sus = c => norm(c).replace(/[^a-z ]/g, ' ').split(/\s+/), tel = x => t(x).replace(/\D/g, '').slice(-9), num = e => { const n = t(e).match(/\d{1,3}/); return n ? +n[0] : 0; };
+    const cita = (c, P, fam, comun) => { const w = sus(c); return !!P.pi.length && w.indexOf(P.pi[0]) >= 0 && (P.ap.some(a => w.indexOf(a) >= 0) || (comun && w.some(x => fam.test(x)))); };
+    const PAD = /^(padres?|madres?|papas?|mamas?|pares?|mares?)$/, HIJ = /^(hij[oa]s?|fill[as]?|filles)$/;
+    return gente.filter(q => !mismo(q, m) && !(num(q.edad) && num(q.edad) < Math.max(18, (num(m.edad) || 16) + 15))).map(q => {
+      const Q = trozos(q.nombre), comun = Q.ap.length > 0 && M.ap.indexOf(Q.ap[0]) >= 0;
+      const v = cita(m.com, Q, PAD, comun) ? [3, 'lo dice en su comentario'] : cita(q.com, M, HIJ, comun) ? [3, 'lo dice el adulto en su comentario'] : tel(m.tel).length === 9 && tel(m.tel) === tel(q.tel) ? [3, 'mismo teléfono']
+        : comun && sus(q.com).some(x => HIJ.test(x)) ? [2, 'mismo apellido, y habla de su hijo o hija'] : comun ? [1, 'mismo apellido'] : [0, ''];
+      return { nombre: q.nombre, ba: q.ba, n: v[0], por: v[1], seguro: v[0] === 3 };
+    }).filter(q => q.n).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, 'es')).slice(0, 5);
+  }
+  function completarMenores(L, bolsas) {
+    const gente = [].concat(...bolsas.map(b => b.gente));
+    gente.forEach(p => {
+      const m = elegirMen(L.app.men, p), de = menorDe(p.nac || '', p.edad);
+      const mayor = +(t(p.edad).match(/\d{1,3}/) || [0])[0] >= 18;      // si la lista ya dice 18 o más, una marca sin fecha deja de valer
+      const nac = !m || !m.nac || (m.nac === 'si' && ((de && de !== 'si') || mayor)) ? p.nac || '' : m.nac;
+      p.men = menorDe(nac, m ? '' : p.edad); p.nac = p.men && p.men !== 'si' ? fechaNac(nac) : ''; p.acomp = p.men ? (m && m.acomp) || limpiaAcomp(p.acomp) : ''; p.padres = [];
+    });
+    const men = gente.filter(p => p.men); if (!men.length) return bolsas;
+    // la misma persona en dos listas: lo que consta en una vale para la otra
+    men.forEach(p => gente.forEach(q => { if (q === p || !mismo(q, p) || elegirMen(L.app.men, q)) return; if (!q.men) { q.men = p.men; q.nac = p.nac; } q.acomp = q.acomp || p.acomp; }));
+    const busca = buscaPadres(gente); gente.forEach(p => { if (p.men) p.padres = busca(p.acomp, p); });
+    return bolsas;
+  }
+  // Comentarios como «disponibilidad total» o «cualquier día». hay: lo parece · claro: sin peros en la misma frase
+  const TOTAL_RE = /\bdispon\w* (es |seria )?(total|complet\w*|plena|absolut\w*)\b|\b(total\w*|complet\w*|plena(mente)?) (de )?dispon\w*|\bsiempre dispon\w*|\bcualquier (dia|fecha|momento)\b|\bqualsevol dia\b|\btod[ao]s? (la|las|los) (semanas?|dias)\b|\btota la setmana\b|\btots els dies\b|\bsemana (entera|completa)\b|\bcuando (sea|querais|quieran|haga falta|necesit\w*|me digais|os (haga falta|vaya bien))\b|\ba (vuestra|su) (entera |total )?disposicion\b|\bsemana de vacaciones\b/;
+  const PERO_RE = /\b(no|ni|sin|excepto|menos|salvo|solo|solamente|pero|tardes?|mananas?|vacaciones)\b/;
+  function leeTotal(c) { const fs = norm(c).split(/[.;\n]| \/ | · /).filter(x => TOTAL_RE.test(x)); return { hay: fs.length > 0, claro: fs.some(x => !PERO_RE.test(x)) }; }
+  // Reparte candidatos en los días pedidos. Un menor solo entra si su padre o su madre ya está ese día, o si caben los dos.
+  // orden(p, días) da la prioridad (gana la menor); acomp: quienes solo pueden entrar acompañando a un hijo
+  function planificar(o) {
+    const falta = {}, pon = {}, memo = new Map(), todos = o.cand.concat(o.acomp || []);
+    o.dias.forEach(d => { falta[d] = { H: o.nH, M: o.nM }; pon[d] = []; });
+    const puede = (p, d) => { let m = memo.get(p); if (!m) memo.set(p, m = {}); return m[d] === undefined ? (m[d] = o.puede(p, d)) : m[d]; };
+    const esPadre = (p, q) => p.padres.some(x => mismo(x, q));
+    const opciones = p => o.dias.map(d => {
+      if (pon[d].indexOf(p) >= 0 || !(falta[d][p.sexo] > 0) || !puede(p, d)) return null;
+      if (!esMenor(p, d)) return { d };
+      if (menos16(p, d)) return null;
+      if (p.padres.some(x => o.esta(x, d)) || pon[d].some(q => esPadre(p, q))) return { d };
+      const con = todos.find(q => q !== p && esPadre(p, q) && !esMenor(q, d) && pon[d].indexOf(q) < 0 && puede(q, d) && falta[d][q.sexo] >= (q.sexo === p.sexo ? 2 : 1));
+      return con ? { d, con } : null;
+    }).filter(Boolean);
+    for (;;) {
+      let mejor = null;
+      o.cand.forEach((p, i) => {
+        if (mejor && !o.semana) return;      // un solo día: ya vienen ordenados
+        const op = opciones(p); if (!op.length) return;
+        const v = o.semana ? o.orden(p, op.map(x => x.d)).concat(i) : [i];
+        if (!mejor || v.some((n, j) => n < mejor.v[j] && v.slice(0, j).every((m, k) => m === mejor.v[k]))) mejor = { p, op, v };
+      });
+      if (!mejor) break;
+      if (o.semana) o.dias.forEach(d => { if (o.enOficio(mejor.p, d)) falta[d][mejor.p.sexo]--; });      // los días que ya está en este oficio cuentan como cubiertos
+      mejor.op.forEach(({ d, con }) => { if (con) { pon[d].push(con); falta[d][con.sexo]--; } pon[d].push(mejor.p); falta[d][mejor.p.sexo]--; });
+    }
+    const faltan = o.dias.filter(d => falta[d].H > 0 || falta[d].M > 0);
+    const solos = o.cand.filter(p => faltan.some(d => falta[d][p.sexo] > 0 && esMenor(p, d) && pon[d].indexOf(p) < 0 && puede(p, d)));
+    const quienes = [...new Set([].concat(...o.dias.map(d => pon[d])))], peques = solos.filter(p => faltan.every(d => menos16(p, d)));
+    return { pon, faltan, solos: solos.filter(p => peques.indexOf(p) < 0), peques, quienes, dias: p => o.dias.filter(d => pon[d].indexOf(p) >= 0) };
+  }
+  const finPlan = (plan, area) => (plan.semana ? area + ': ' + pocos(plan.quienes.map(p => { const n = plan.dias(p).length; return p.nombre + ' (' + n + (n === 1 ? ' día' : ' días') + ')'; })) + '.' + (plan.faltan.length ? ' Sin cubrir del todo: ' + plan.faltan.map(corto).join(', ') + '.' : '') : '') +
+    (plan.solos.length ? ' Menores que no se han puesto, porque su padre o su madre no está ni puede ese día, o no consta: ' + pocos(plan.solos.map(p => p.nombre)) + '.' : '') + (plan.peques.length ? ' Aún no tienen 16 años: ' + pocos(plan.peques.map(p => p.nombre)) + '.' : '');
+
   function leerBolsas(L) {
     const ult = L.semanas[L.semanas.length - 1], G = {}, comentarios = {};
     L.semanas.forEach(s => Object.keys(s.comentarios).forEach(k => { comentarios[k] = s.comentarios[k]; }));
@@ -473,7 +589,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         let nm = g(r, 'Nombre'); if (!nm) return;
         { const q = conoce(g(r, 'BA'), nm); if (q) nm = q.nombre; }
         const p = G[norm(nm)] || (G[norm(nm)] = base(nm, '')); if (!ult.gc[norm(nm)] && vol.indexOf(p) < 0) vol.push(p);
-        p.ba = p.ba || g(r, 'BA'); p.tel = g(r, 'Telefono'); p.telLista = !!p.tel; p.email = g(r, 'Email'); p.edad = g(r, 'Edad'); p.sexo = sexo(g(r, 'Sexo'));
+        p.ba = p.ba || g(r, 'BA'); p.tel = g(r, 'Telefono'); p.telLista = !!p.tel; p.email = g(r, 'Email'); p.edad = g(r, 'Edad'); p.nac = g(r, 'Nacimiento'); p.acomp = g(r, 'Acompanante'); p.sexo = sexo(g(r, 'Sexo'));
         p.parejaNombre = g(r, 'ParejaNombre'); p.puesto = g(r, 'Puesto'); p.areas = g(r, 'Oficio'); p.comentario = p.comentario || g(r, 'Comentario'); p.disp = DISP.concat([]).map(k => k ? g(r, k) : ''); p.nota = g(r, 'NotaEquipo'); p.fechas = leerFechas(g(r, 'Fechas'));
       });
     }
@@ -500,7 +616,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     Object.values(G).forEach(p => { const v = p.parejaNombre; if (!v) return; const q = porBA[nba(v)] || G[norm(v)]; if (q && q !== p) { p.parejaNombre = q.nombre; if (!q.parejaNombre) q.parejaNombre = p.nombre; } });
     { const v = {}; vol.concat(gc).forEach(p => { const k = claveNombre(p.nombre); (v[k] = v[k] || []).push(p); }); Object.values(v).filter(a => a.length > 1).forEach(a => a.forEach(p => { p.id = 'n' + p.ba; })); }
     const ord = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
-    return completarTels(L, [{ codigo: 'VOL', titulo: 'Voluntarios', gente: vol.sort(ord), existe: !!L.vol }, { codigo: 'GC', titulo: 'Miembros GC3', gente: gc.sort(ord), existe: true }]);
+    return completarMenores(L, completarTels(L, [{ codigo: 'VOL', titulo: 'Voluntarios', gente: vol.sort(ord), existe: !!L.vol }, { codigo: 'GC', titulo: 'Miembros GC3', gente: gc.sort(ord), existe: true }]));
   }
 
   // Teléfono de cada persona puesta que no lo tiene en su fila: el de la lista o, si no, el escrito a mano
@@ -828,6 +944,15 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { totales: true, msg: n + ' avisado y quitado del ' + corto(x.d.fecha) };
     }),
 
+    // Edad y padre o madre escritos en la ficha. nac: aaaa-mm-dd, '' (menor, sin fecha) o 'no'. De un adulto no se guarda la fecha
+    guardarMenor: (nombre, ba, nac, acomp) => operar([], async () => {
+      const p = { nombre, ba }; let v = nac === 'no' ? 'no' : !nac ? 'si' : fechaNac(nac);
+      if (!v) throw new Error('Esa fecha de nacimiento no parece correcta.');
+      if (!menorDe(v, '')) { v = 'no'; acomp = ''; }
+      await appSet({ [claveMen(p)]: ponMen(p, v, acomp) });
+      return { msg: v === 'no' ? nombre + ' consta como mayor de edad' : 'Guardado: ' + nombre + ' es menor de edad' };
+    }),
+
     // Teléfono escrito en la ventana de WhatsApp: se guarda si no viene ya de la lista
     guardarTel: (id, tel) => operar([hojaDeId(id)], async L => {
       const x = buscar(L, id);
@@ -1017,28 +1142,43 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       return { msg: 'Comentario guardado' };
     }),
 
-    autocompletar: (fecha, area, nH, nM, soloNuevos) => operar([hojaDeFecha(fecha)], async L => {
-      let x = diaDe(L, fecha), f = franjaDe(x.d, area); if (!f) throw new Error('No encuentro ' + area + ' ese día.');
-      const bol = leerBolsas(L), cony = {};
-      bol.forEach(b => b.gente.forEach(p => { if (p.parejaNombre && filasDe(x.d, p).length) cony[norm(p.parejaNombre)] = 1; }));
-      const cand = bol[0].gente.filter(p => {
-        if (!p.sexo || filasDe(x.d, p).length || (soloNuevos && p.dias)) return false;
-        const { info, hoy } = dispEn(p, fecha);
+    // mas = { misma: true, dias: [...] }: la misma persona todos los días posibles, en vez de un solo día
+    autocompletar: (fecha, area, nH, nM, soloNuevos, mas) => operar([hojaDeFecha(fecha)], async L => {
+      if (!franjaDe(diaDe(L, fecha).d, area)) throw new Error('No encuentro ' + area + ' ese día.');
+      const semana = !!(mas && mas.misma), hoja = diaDe(L, fecha).sem, X = {};
+      (semana ? mas.dias : [fecha]).forEach(d => { const x = diaDe(L, d), f = x.sem === hoja && franjaDe(x.d, area); if (f) X[d] = { d: x.d, f }; });
+      const ds = Object.keys(X).sort(), bol = leerBolsas(L), cony = {}; if (!ds.length) throw new Error('Elige al menos un día.');
+      ds.forEach(d => bol.forEach(b => b.gente.forEach(p => { if (p.parejaNombre && filasDe(X[d].d, p).length) cony[norm(p.parejaNombre)] = 1; })));
+      const puede = (p, d) => {
+        if (!p.sexo || filasDe(X[d].d, p).length) return false;
+        const { info, hoy } = dispEn(p, d);
         return info && !!hoy && !/^no\b/i.test(hoy);      // solo cuenta quien ha dicho que puede ese día
-      });
+      };
+      const cand = bol[0].gente.filter(p => !(soloNuevos && p.dias) && ds.some(d => puede(p, d)));
       if (!bol[0].gente.some(p => p.sexo)) throw new Error('Para autocompletar importa antes la lista de voluntarios con la columna Hermano/a (menú ☰).');
-      // orden: cónyuge de quien ya viene · su oficio es este · nunca ha venido · disponibilidad indicada · menos días en obra
+      // orden: cónyuge de quien ya viene · su oficio es este · nunca ha venido · menos días en obra
       const sabe = p => p.areas && p.areas.split(/[,;\/]/).map(norm).some(o => o.length > 3 && (norm(area).indexOf(o) >= 0 || o.indexOf(norm(area)) >= 0));
-      const v = p => [cony[norm(p.nombre)] ? 0 : 1, sabe(p) ? 0 : 1, p.dias ? 1 : 0, dispEn(p, fecha).info ? 0 : 1, p.dias];
+      const v = p => [cony[norm(p.nombre)] ? 0 : 1, sabe(p) ? 0 : 1, p.dias ? 1 : 0, p.dias];
       cand.sort((a, b) => { const A = v(a), B = v(b); for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) return A[i] - B[i]; return a.nombre.localeCompare(b.nombre, 'es'); });
-      const el = cand.filter(p => p.sexo === 'H').slice(0, nH).concat(cand.filter(p => p.sexo === 'M').slice(0, nM));
-      if (!el.length) throw new Error('Nadie de la lista importada que cumpla lo pedido ha dicho que puede ese día.');
-      let vac = f.plazas.filter(p => p.vacante && !esResp(p.puesto) && !/^(profesional|experto)/.test(norm(p.puesto)));
-      if (vac.length < el.length) { const z = await filasLibres(fecha, area, el.length - vac.length); x = z; f = z.f; vac = f.plazas.filter(p => p.vacante && !esResp(p.puesto) && !/^(profesional|experto)/.test(norm(p.puesto))).concat(z.filas); }
-      await escribir([].concat(...el.map((p, i) => cel(x.sem, x.d, vac[i].r, { marca: 'PT', puesto: vac[i].puesto || (f.zona === 'oficio' ? 'Peón' : ''), nombre: p.nombre, ba: p.ba, cnt: '' }))));
-      await pintar(x.sem.nombre, el.map((p, i) => ({ r: vac[i].r, k: x.d.k, estado: 'PROCESO', zona: f.zona })), baseSolo(C, x.sem.nombre));
-      const h = el.filter(p => p.sexo === 'H').length;
-      return { msg: 'Añadidos ' + h + ' hermanos y ' + (el.length - h) + ' hermanas a ' + area + ', pendientes de llamar.' + (el.length < nH + nM ? ' No había más disponibles.' : '') };
+      const enOficio = (p, d) => X[d].f.plazas.some(q => q.nombre && mismo(q, p));
+      const plan = planificar({ dias: ds, nH, nM, cand, puede, semana, enOficio,
+        esta: (x, d) => vieneEse(X[d].d, x) !== 'NO' && filasDe(X[d].d, x).some(q => q.estado !== 'BORRAR'),
+        orden: (p, dd) => [ds.some(d => enOficio(p, d)) ? 0 : 1, -dd.length, dd.some(d => esTotal(dispEn(p, d).hoy)) ? 0 : 1] });
+      plan.semana = semana;
+      if (!plan.quienes.length) throw new Error('Nadie de la lista importada que cumpla lo pedido ha dicho que puede ' + (semana ? 'esos días.' : 'ese día.') + finPlan(Object.assign({}, plan, { semana: false }), area));
+      for (const d of ds) {
+        const el = plan.pon[d]; if (!el.length) continue;
+        if (semana) await leer([hoja.nombre]);      // las filas pueden haberse movido al ampliar el día anterior
+        let x = diaDe(C, d), f = franjaDe(x.d, area);
+        const vale = p => p.vacante && !esResp(p.puesto) && !/^(profesional|experto)/.test(norm(p.puesto));
+        let vac = f.plazas.filter(vale);
+        if (vac.length < el.length) { const z = await filasLibres(d, area, el.length - vac.length); x = z; f = z.f; vac = f.plazas.filter(vale).concat(z.filas); }
+        await escribir([].concat(...el.map((p, i) => cel(x.sem, x.d, vac[i].r, { marca: 'PT', puesto: vac[i].puesto || (f.zona === 'oficio' ? 'Peón' : ''), nombre: p.nombre, ba: p.ba, cnt: '' }))));
+        await pintar(x.sem.nombre, el.map((p, i) => ({ r: vac[i].r, k: x.d.k, estado: 'PROCESO', zona: f.zona })), baseSolo(C, x.sem.nombre));
+      }
+      if (semana) return { msg: finPlan(plan, area) + ' Pendientes de llamar.' };
+      const el = plan.pon[ds[0]], h = el.filter(p => p.sexo === 'H').length;
+      return { msg: 'Añadidos ' + h + ' hermanos y ' + (el.length - h) + ' hermanas a ' + area + ', pendientes de llamar.' + (el.length < nH + nM ? ' No había más disponibles.' : '') + finPlan(plan, area) };
     }),
 
     // Compara el archivo de asistencias con los 1 de cada día, sin guardar nada. fechaDef: día que se aplica si el archivo no trae fechas
@@ -1128,6 +1268,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
           if (!k) return; const v = t(fl[c]); if (!v || norm(v) === 'anonimo') return;
           if (k === 'Dias') Object.assign(o.dias, diasDeTexto(v, proyecto));
           else if (/^Disp/.test(k)) o.dias[k] = v;
+          else if (k === 'Mayor' || k === 'Menor') { const y = norm(v); if (!/^(no|si)\b/.test(y)) o.Edad = o.Edad || v; else if ((y.slice(0, 2) === 'no') === (k === 'Mayor')) o.Edad = o.Edad || 'Menor'; }
+          else if (k === 'Acompanante') o.Acompanante = o.Acompanante || limpiaAcomp(v);
           else if (k === 'Sexo') o.Sexo = sexo(v); else if (k === 'Comentario' && o.Comentario) o.Comentario += ' · ' + v; else o[k] = v;
         });
         if (iN < 0 && ape >= 0 && o.Nombre && t(fl[ape])) o.Nombre = t(fl[ape]) + ', ' + o.Nombre;
@@ -1149,13 +1291,19 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         if (!L.vol) return ''; const iB = cab.indexOf('ba'), iM = cab.indexOf('nombre'), iK = cab.indexOf(norm(k));
         const f = L.vol.slice(1).find(x => (o.BA && nba(x[iB]) === o.BA) || claveNombre(x[iM]) === claveNombre(o.Nombre)); return f && iK >= 0 ? t(f[iK]) : '';
       };
-      const personas = []; let iguales = 0, yaVistos = 0;
+      const personas = [], malas = []; let iguales = 0, yaVistos = 0;
       grupos.forEach(g => {
         const u = {}; g.forEach(o => Object.keys(o).forEach(k => { if (k !== 'dias' && k !== 'Comentario' && k !== 'Cuando' && o[k]) u[k] = o[k]; }));   // manda lo último que no esté vacío
         u.Comentario = [...new Set(g.map(o => t(o.Comentario)).filter(Boolean))].join(' / ').slice(0, 300);
         u.Respuestas = g.map((o, i) => o.Id || 'r' + (i + 1)).join('+');
         const sx = u.Sexo || guard(u, 'Sexo'), x = { o: u, sexo: sx || sexoPorNombre(u.Nombre), sexoSeguro: !!sx, disp: g[g.length - 1].dias, puesto: [], respuestas: [], guardaCom: !!u.Comentario && !SALUD.test(norm(u.Comentario)), delicado: SALUD.test(norm(u.Comentario)) };
         x.otrosDias = otrosDias(u.Comentario, slots);
+        // menor de 18: por la fecha de nacimiento, por la edad o porque dice qué padre o madre le acompaña. De los adultos no se guarda la fecha
+        { const nc = t(u.Nacimiento), iso = fechaNac(nc), hoy = ahora().slice(0, 10); if (nc && !iso) malas.push(u.Nombre + ': ' + nc);
+          if (!iso && u.Acompanante && !t(u.Edad)) u.Edad = 'Menor';
+          x.menor = iso ? masAnos(iso, 18) > hoy : menorDe('', u.Edad) === 'si'; u.Nacimiento = x.menor ? iso : ''; if (!x.menor) u.Acompanante = '';
+          if (x.menor) { const a = Number(hoy.slice(0, 4)) - Number(iso.slice(0, 4)) - (iso.slice(4) > hoy.slice(4) ? 1 : 0); x.edadTxt = iso ? a + ' años' : /\d/.test(u.Edad) ? t(u.Edad) : 'menor de edad'; x.poco = !!iso && a < 16; } x.eraMenor = x.menor; }
+        { const tt = leeTotal(u.Comentario), antes = g.every(o => o.Id) && guard(u, 'Respuestas') === u.Respuestas ? guard(u, 'DispTotal') : ''; x.totalCom = tt.hay; x.total = tt.hay && (antes ? antes === 'Sí' : tt.claro); }
         L.semanas.forEach(sm => sm.dias.forEach(d => { if (d.fecha >= ahora().slice(0, 10) && filasDe(d, { nombre: u.Nombre, ba: u.BA }).length) x.puesto.push(d.fecha); }));
         if (g.length > 1) {
           const visto = guard(u, 'Respuestas') === u.Respuestas, sg = sugerir(g, slots);
@@ -1168,7 +1316,22 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         if (nn.length && guard(u, 'NotaEquipo') !== u.NotaEquipo) { x.disp = Object.assign({}, x.disp); nn.forEach(k => { x.disp[k] = 'No'; }); x.tipo = x.tipo || 'Nota del equipo'; }
         personas.push(x);
       });
-      return { slots: slots.map(k => ({ k, txt: nomSlot(k) })), personas, iguales, yaVistos, raros };
+      if (personas.some(x => x.menor)) {
+        const ya = [].concat(...leerBolsas(L).map(b => b.gente)), adultos = personas.filter(x => !x.menor).map(x => ({ nombre: x.o.Nombre, ba: x.o.BA || '', tel: x.o.Telefono, edad: x.o.Edad, com: t(x.o.Comentario) }));
+        ya.forEach(p => { if (!p.men && !personas.some(x => mismo({ nombre: x.o.Nombre, ba: x.o.BA || '' }, p))) adultos.push({ nombre: p.nombre, ba: p.ba, tel: p.tel, edad: p.edad, com: t(p.comentario) }); });
+        const busca = buscaPadres(adultos);
+        personas.forEach(x => {
+          if (!x.menor) return;
+          const yo = { nombre: x.o.Nombre, ba: x.o.BA || '' }, mano = elegirMen(L.app.men, yo);
+          x.o.Acompanante = (mano && mano.acomp) || x.o.Acompanante || limpiaAcomp(guard(x.o, 'Acompanante'));      // lo ya decidido no se vuelve a preguntar
+          x.padres = busca(x.o.Acompanante, yo);
+          if (x.padres.some(q => q.ok)) return;
+          x.cands = proponPadres(Object.assign({ tel: x.o.Telefono, edad: x.o.Edad, com: t(x.o.Comentario) }, yo), adultos);
+          x.cands.forEach(c => { c.on = c.seguro; }); x.dijo = x.o.Acompanante;
+          if (x.cands.some(c => c.on)) { x.padres = x.cands.filter(c => c.on).map(c => ({ nombre: c.nombre, ba: c.ba, ok: true })); x.o.Acompanante = x.padres.map(q => q.nombre).join(' o '); }
+        });
+      }
+      return { slots: slots.map(k => ({ k, txt: nomSlot(k) })), personas, iguales, yaVistos, raros, malas };
     },
     guardarLista: (personas, slots) => operar([], async L => {
       const cab = L.vol && L.vol.some(f => f.some(x => t(x))) ? L.vol[0].map(t) : [];
@@ -1177,7 +1340,9 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const out = (L.vol || []).slice(1).filter(r => r.some(x => t(x))).map(r => cab.map((_, i) => r[i] === undefined ? '' : r[i]));
       let nu = 0, act = 0; const choques = [];
       personas.forEach(x => {
-        const o = Object.assign({}, x.o, { Sexo: x.sexo, Comentario: x.guardaCom ? x.o.Comentario : '' });
+        const o = Object.assign({}, x.o, { Sexo: x.sexo, Comentario: x.guardaCom ? x.o.Comentario : '', DispTotal: x.total ? 'Sí' : x.totalCom ? 'No' : '' });
+        if (x.eraMenor && !x.menor) o.Nacimiento = o.Acompanante = o.Edad = '';
+        x.disp = Object.assign({}, x.disp); slots.forEach(k => { const v = t(x.disp[k]); if (x.total ? !v || /^s[ií]$/i.test(v) : esTotal(v)) x.disp[k] = x.total ? TOTAL : 'Sí'; });
         let z = out.find(y => o.BA && nba(y[ix('BA')]) === o.BA) || out.find(y => claveNombre(y[ix('Nombre')]) === claveNombre(o.Nombre) && !(o.BA && t(y[ix('BA')])));
         if (!z) { z = cab.map(() => ''); out.push(z); nu++; } else act++;
         const f = leerFechas(z[ix('Fechas')]); Object.keys(f).forEach(k => { if (k < viejo) delete f[k]; });
@@ -1267,7 +1432,15 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const k = w.length > 2 && es(w[1]) ? 2 : 1; return w.slice(k).join(' ') + ', ' + w.slice(0, k).join(' ');
   }
   function campo(h) {
-    const x = norm(h); if (!x || x.length > 70) return null;      // los títulos larguísimos son avisos del formulario
+    const x = norm(h);
+    if (x && x.length <= 140) {      // menores: estas preguntas pueden ser largas y llevan palabras de otras columnas
+      if (/nacimiento|naciste|naixement/.test(x)) return 'Nacimiento';
+      if (/\b(padres?|madres?|pares?|mares?|progenitor\w*)\b/.test(x)) return /tel|movil|correo|mail/.test(x) ? null : 'Acompanante';
+      if (/\bmayor de (edad|18)|\bmas de 1[78]\b|\b18 anos (cumplidos|o mas)|\bcumplido (ya )?(los )?18/.test(x)) return 'Mayor';
+      if (/\bmenor(es)? de (edad|18)|\bmenos de 18|entre 16 y 1[78]/.test(x)) return 'Menor';
+      if (/\bedad\b|cuantos anos/.test(x)) return 'Edad';
+    }
+    if (!x || x.length > 70) return null;      // los títulos larguísimos son avisos del formulario
     if (x === 'id') return 'Id';
     if (x === 'nota equipo') return 'NotaEquipo';
     if (/voluntari\w* a-?2|n\w* (de )?voluntari/.test(x)) return 'BA';
@@ -1354,7 +1527,7 @@ const ICON = {
 /* ================== Cálculos ================== */
 const MQ = window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
 function isDesk() { return MQ.matches; }
-function setData(d) { d.ocultos = d.huecos.filter(h => h.inactivo); d.huecos = d.huecos.filter(h => !h.inactivo);  S.data = d; }
+function setData(d) { d.ocultos = d.huecos.filter(h => h.inactivo); d.huecos = d.huecos.filter(h => !h.inactivo);  S.data = d; if (!S.menVisto) S.menVisto = solosDe().map(claveSolo); }
 function persona(nombre, ba) { const bp = bolsaDe(nombre, ba); return bp ? bp.p : null; }
 const lunesUI = f => { const d = fD(f); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
 function dispSemana(p, f) { return !!(p && p.fechas) && Object.keys(p.fechas).some(x => lunesUI(x) === lunesUI(f) && !/^no \(avis/i.test(p.fechas[x])); }
@@ -1362,7 +1535,7 @@ function dispDe(p, f) { if (p && p.fechas && /^no \(avis/i.test(p.fechas[f] || '
 function hayDisp(p) { return !!(p && p.disp && p.disp.some(Boolean)); }
 function marcas(h) {
   const p = persona(h.nombre, h.ba), out = [], d = dispDe(p, h.fecha);
-  if (d && !/entero|todo|^s[ií]$/i.test(d)) out.push(/^no\b/i.test(d) ? 'Ha dicho que no puede' : d);
+  if (d && !/entero|todo|disponibilidad total|^s[ií]$/i.test(d)) out.push(/^no\b/i.test(d) ? 'Ha dicho que no puede' : d);
   if (p && p.comentario) out.push(p.comentario);
   if (h.notas) out.push(h.notas);
   return out;
@@ -1447,7 +1620,7 @@ function llamar(fn, args, msgOk) {
   return new Promise((res, rej) => {
     S.guardando = true; pintarOverlay();
     const r = google.script.run
-      .withSuccessHandler(d => { S.guardando = false; const m = d && d.datos ? (d.msg || msgOk) : msgOk; setData(d && d.datos ? d.datos : d); pintar(); if (m) toast(m); res(d); })
+      .withSuccessHandler(d => { S.guardando = false; const m = d && d.datos ? (d.msg || msgOk) : msgOk; setData(d && d.datos ? d.datos : d); pintar(); if (m) toast(m); avisarMenores(); res(d); })
       .withFailureHandler(e => { S.guardando = false; pintar(); toast(e && e.message ? e.message : String(e), true); rej(e); });
     r[fn].apply(r, args || []);
   });
@@ -1562,7 +1735,7 @@ function vHoy() {
       '<div class="kpi"><b style="color:var(--bad)">' + r.noVino + '</b><span>Fiesta</span></div>' +
     '</section>' +
     '<div class="meal"><span>T. Voluntarios (suma de los 1)' + (r.dobles.length ? '<br><small style="color:var(--bad)">Con dos 1 este día: ' + esc(r.dobles.join('; ')) + '</small>' : '') + '</span><b>' + r.comida + '</b></div>' +
-    '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
+    solosHtml(f) + '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
     '<div class="list">' + areas +
       '<button class="btn" onclick="nuevoOficio(\'' + f + '\')">+ Añadir oficio</button>' +
       '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>' +
@@ -1619,7 +1792,7 @@ function tarjetaPersona(h) {
       '<div class="av">' + esc(ini(h.nombre)) + '</div>' +
       '<div style="flex:1;min-width:0"><div class="pname" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) + '</div>' +
       '<div class="tags">' + (tipo ? '<span class="tag">' + esc(tipo) + '</span>' : '') + (loc ? '<span class="tag">' + esc(loc) + '</span>' : '') +
-        (h.gc ? '<span class="tag r">GC</span>' : '') + (h.cnt === 0 && h.viene === 'SI' ? '<span class="tag">2º puesto</span>' : '') + estHtml(h) + '</div>' + cmt(h) + '</div>' +
+        (h.gc ? '<span class="tag r">GC</span>' : '') + (h.cnt === 0 && h.viene === 'SI' ? '<span class="tag">2º puesto</span>' : '') + estHtml(h) + '</div>' + menorLinea(h) + cmt(h) + '</div>' +
       '<span class="st" style="color:' + (si ? 'var(--ok)' : nv ? 'var(--bad)' : 'var(--muted2)') + '">' + (h.cnt == null ? '—' : h.cnt) + '</span>' +
     '</button>' +
     '<div class="two">' +
@@ -1633,7 +1806,7 @@ const anulado = h => h.estado === 'BORRAR';
 function noVieneDlg(id) {
   const h = huecoDe(id), op = (fn, a, b) => '<button class="opt" style="height:auto;padding:12px 14px" onclick="cerrarHoja();' + fn + '"><span style="font-weight:600;text-align:left">' + a + '<br><span class="note" style="font-weight:400">' + b + '</span></span></button>', q = "'" + esc(id) + "'";
   const otros = S.data.huecos.filter(x => x.fecha === h.fecha && x.id !== h.id && norm(x.nombre) === norm(h.nombre) && !otroNum(x.ba, h.ba)).map(x => x.area);
-  const aviso = otros.length ? '<div class="alert">Ese día también está en ' + esc(otros.join(', ')) + ': se aplica a todos sus puestos.</div>' : '';
+  const aviso = (otros.length ? '<div class="alert">Ese día también está en ' + esc(otros.join(', ')) + ': se aplica a todos sus puestos.</div>' : '') + (anulado(h) ? '' : hijosAviso(h));
   if (anulado(h)) abrirHoja(cab('¿Ya has avisado a ' + esc(h.nombre) + '?') + '<span class="sub">' + esc(h.area) + ' · ' + esc(largo(h.fecha)) + '. Se quita de este día y sigue disponible para otros.</span>' + aviso +
     '<div class="stack">' + op('sacar(' + q + ",'quitarAnulado',[true])", 'Quitar y dejar el puesto por cubrir', 'Si hará falta otra persona') + op('sacar(' + q + ",'quitarAnulado',[false])", 'Quitar y vaciar la fila', 'Si ese trabajo ya no se hace') + '</div><button class="btn" onclick="cerrarHoja()">Todavía no</button>');
   else abrirHoja(cab(esc(h.nombre)) + '<span class="sub">' + esc(h.area) + ' · ' + esc(largo(h.fecha)) + '. ¿Qué ha pasado?</span>' + aviso +
@@ -1732,7 +1905,7 @@ function vFicha(id, desk) {
       '<div style="display:flex;gap:14px;align-items:center"><div class="av big">' + esc(ini(h.nombre)) + '</div>' +
       '<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><h1 style="margin:0;font-size:22px;font-weight:700">' + esc(h.nombre) + '</h1>' +
       '<div class="tags"><span class="tag">' + esc(tipo) + '</span>' + (h.gc ? '<span class="tag r">Miembro GC3</span>' : '') + '</div></div></div>' +
-      parejaTxt +
+      menorFicha(h) + parejaTxt +
       '<div class="panel">' +
         '<div class="kv"><span>' + (/^a\d/i.test(h.ba) ? 'Local sin A2' : 'Nº BA') + '</span><span>' + esc(h.ba || (bp && bp.p.ba) || '—') + '</span></div>' +
         '<div class="kv"><span>Teléfono</span><span>' + esc(tel || '—') + '</span></div>' +
@@ -1747,6 +1920,7 @@ function vFicha(id, desk) {
       '</div>' +
       '<div class="two">' + (bp ? '<button class="btn" onclick="comentarioDlg(\'' + esc(h.id) + '\')">Comentario</button>' : '<button class="btn" disabled>Comentario</button>') +
         '<button class="btn" onclick="notaDlg(\'' + esc(h.id) + '\')">Nota del día</button></div>' +
+      '<button class="btn" onclick="menorDeFicha(\'' + esc(h.id) + '\')">Menor de edad…</button>' +
       '<div class="two">' +
         (tel ? '<a class="btn" href="tel:' + esc(telDig(tel)) + '">' + ICON.phone + 'Llamar</a>'
              : '<button class="btn" disabled>Sin teléfono</button>') + '<button class="btn" onclick="waDlg(\'' + esc(h.id) + '\')">' + ICON.wa + 'WhatsApp</button>' +
@@ -1811,7 +1985,7 @@ function cerrarHoja() { MV = null; document.getElementById('overlay').innerHTML 
 function confirmarQuitar(id) {
   const h = S.data.huecos.find(x => x.id === id);
   abrirHoja('<div class="grab"></div><h2>¿Quitar a ' + esc(h.nombre) + '?</h2>' +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + '. No se borra ninguna fila.</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + '. No se borra ninguna fila.</p>' + hijosAviso(h) +
     '<button class="btn badb on" onclick="cerrarHoja();quitar(\'' + esc(id) + '\',true)">Quitar y dejar el puesto por cubrir</button>' +
     '<button class="btn badb" onclick="cerrarHoja();quitar(\'' + esc(id) + '\',false)">Quitar y vaciar la fila</button>' +
     '<button class="btn" onclick="cerrarHoja()">Cancelar</button>');
@@ -1819,7 +1993,7 @@ function confirmarQuitar(id) {
 function sustituir(id) {
   const h = S.data.huecos.find(x => x.id === id);
   abrirHoja('<div class="grab"></div><h2>¿Sustituir a ' + esc(h.nombre) + '?</h2>' +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + ' y eliges a quién poner en su lugar.</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Se quita de ' + esc(h.area) + ' el ' + esc(largo(h.fecha)) + ' y eliges a quién poner en su lugar.</p>' + hijosAviso(h) +
     '<button class="btn pri" onclick="cerrarHoja();sustituirOk(\'' + esc(id) + '\')">Elegir sustituto</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
 }
 function sustituirOk(id) {
@@ -1932,15 +2106,23 @@ function crearSemanaOk(p) {
   llamar('crearSemana', [p]).then(() => { const ws = semanas(); S.fecha = ws[ws.length - 1].fechas[0]; S.pila = []; S.deskSel = null; pintar(); }).catch(() => {});
 }
 
+let AU = [];
+const chipsAuto = () => autoDias.map(d => '<button class="optday ' + (AU.indexOf(d) >= 0 ? 'on' : '') + '" onclick="AU=AU.indexOf(\'' + d + '\')>=0?AU.filter(x=>x!==\'' + d + '\'):AU.concat(\'' + d + '\');document.getElementById(\'au-d\').innerHTML=chipsAuto()">' + DOW[fD(d).getDay()] + ' ' + fD(d).getDate() + '</button>').join('');
+let autoDias = [];
 function autoDlg(f, a) {
+  autoDias = semanaFechas(f).filter(d => (d === f || d >= hoyIso()) && areasDe(d).indexOf(a) >= 0); AU = autoDias.slice();
+  // «Preferiblemente la misma hermana» en la nota de un puesto: la casilla sale ya marcada
+  const pide = semanaFechas(f).some(d => huecosDe(d, a).some(h => /\bmism[ao]s?\b/i.test((h.pista || '') + ' ' + (h.notas || ''))));
   const x = resumenArea(f, a);
   abrirHoja(cab('Autocompletar ' + esc(a)) +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán puestos') + '. Elige voluntarios de la lista disponibles ese día (total o parcial): primero el cónyuge de quien ya viene, después quien tiene este oficio en la lista, luego quien no ha venido nunca y, al final, de menos a más días. Nunca repite a alguien ese día.</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">' + esc(largo(f)) + ' · ' + (x.vac ? x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') : 'sin vacantes: se añadirán puestos') + '. Elige voluntarios de la lista disponibles ese día (total o parcial): primero el cónyuge de quien ya viene, después quien tiene este oficio en la lista, luego quien no ha venido nunca y, al final, de menos a más días. Nunca repite a alguien ese día. A un menor de edad solo lo pone si su padre o su madre ya está ese día o caben los dos.</p>' +
     '<div class="rowin"><label for="au-h">Hermanos</label><input class="inp" id="au-h" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
     '<div class="rowin"><label for="au-m">Hermanas</label><input class="inp" id="au-m" type="number" inputmode="numeric" min="0" max="30" value="0"></div>' +
+    '<label class="rowin" style="cursor:pointer"><span style="flex:1;font-size:14px;font-weight:600">Mejor la misma persona toda la semana' + (pide ? '<br><span class="note" style="font-weight:400;color:var(--warn)">Lo pide la nota de un puesto de este oficio</span>' : '') + '</span><input type="checkbox" id="au-s" style="width:22px;height:22px" ' + (pide ? 'checked' : '') + ' onchange="document.getElementById(\'au-b\').style.display=this.checked?\'\':\'none\'"></label>' +
+    '<div class="stack" id="au-b" style="display:' + (pide ? '' : 'none') + '"><span class="sub">Pon arriba cuántos necesitas cada día. Primero sigue quien ya está en este oficio esa semana, luego quien puede más días y, a igualdad, quien tiene disponibilidad total.</span><div id="au-d" style="display:flex;gap:6px;flex-wrap:wrap">' + chipsAuto() + '</div></div>' +
     '<button class="btn pri" style="order:9" onclick="autoOk(\'' + f + '\',' + esc(JSON.stringify(a)) + ')">Autocompletar</button>' + '<label class="rowin" style="cursor:pointer"><span style="flex:1;font-size:14px;font-weight:600">Solo quienes no han venido nunca</span><input type="checkbox" id="au-n" style="width:22px;height:22px"></label>');
 }
-function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')), nv = document.getElementById('au-n').checked; if (!h && !m) { toast('Indica cuántos hermanos y cuántas hermanas.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m, nv]).catch(() => {}); }
+function autoOk(f, a) { const h = Number(val('au-h')), m = Number(val('au-m')), nv = document.getElementById('au-n').checked; if (!h && !m) { toast('Indica cuántos hermanos y cuántas hermanas.', true); return; } const mas = document.getElementById('au-s').checked ? { misma: true, dias: AU.slice().sort() } : null; if (mas && !mas.dias.length) { toast('Elige al menos un día.', true); return; } cerrarHoja(); llamar('autocompletar', [f, a, h, m, nv, mas]).catch(() => {}); }
 
 function comentarioDlg(id) {
   const h = S.data.huecos.find(x => x.id === id), bp = bolsaDe(h.nombre, h.ba);
@@ -1961,7 +2143,7 @@ function abrirAjustes() {
   const c = S.data.config, sem = semanaDe(S.fecha);
   abrirHoja(cab('Listas y ajustes') +
     '<div class="stack"><span class="lab">LISTA DE VOLUNTARIOS · ' + (c.listas.VOL ? '<span style="color:var(--ok)">importada</span>' : 'sin importar') + '</span>' +
-    '<span class="sub">Los miembros del GC3 y quienes ya han venido alguna semana salen solos. Importa un Excel o CSV para tener también teléfono, Hermano/a, pareja y disponibilidad. Se guarda en la pestaña «Voluntarios GC3» de este libro, visible para todos los que lo abren; añade y actualiza, no borra a nadie.</span>' +
+    '<span class="sub">Los miembros del GC3 y quienes ya han venido alguna semana salen solos. Importa un Excel o CSV para tener también teléfono, Hermano/a, pareja, menores con su padre o madre y disponibilidad. Se guarda en la pestaña «Voluntarios GC3» de este libro, visible para todos los que lo abren; añade y actualiza, no borra a nadie.</span>' +
     '<label class="btn" style="cursor:pointer">Importar archivo (.xlsx o .csv)<input type="file" accept=".xlsx,.xls,.csv" class="sr" onchange="importarArchivo(\'VOL\', this)"></label></div>' +
     '<div class="stack"><span class="lab">ASISTENCIAS</span><span class="sub">Sube el archivo de asistencias, de un día o de varios. Confirma los 1 y corrige a quien al final no pudo venir. Antes de guardar te enseña los cambios.</span><label class="btn" style="cursor:pointer">Importar asistencias (.xlsx o .csv)<input type="file" accept=".xlsx,.xls,.csv" class="sr" onchange="importarAsistencias(this)"></label></div>' +
     '<div class="stack"><span class="lab">COLORES DE LA SEMANA ' + sem + '</span>' +
@@ -2029,6 +2211,10 @@ function pintarRepes() {
       (d.puesto.length ? '<div class="alert">Ya está en la convocatoria: ' + esc(d.puesto.map(corto).join(', ')) + '.</div>' : '') +
       '<div style="display:flex;gap:6px">' + IMP.slots.map((s, n) => chipDia(d.disp[s.k], 'diaRepe(' + i + ',' + n + ')', s.txt)).join('') + '</div></div>'; }).join('') +
     (com.length ? '<span class="lab">COMENTARIOS</span><span class="sub">Los marcados se guardan en el libro y los verá todo el equipo.</span>' + com.map(i => '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;flex:none" ' + (P[i].guardaCom ? 'checked' : '') + ' onchange="IMP.personas[' + i + '].guardaCom=this.checked"><span class="note"><b>' + nm(i) + ':</b> ' + esc(P[i].o.Comentario) + (P[i].otrosDias ? '<br><b style="color:var(--warn)">Habla de otras fechas: tenlo en cuenta para otra semana.</b>' : '') + (P[i].delicado ? '<br><b style="color:var(--warn)">Parece un dato de salud: no se guarda si no lo marcas.</b>' : '') + '</span></label>').join('') : '') +
+    ((IMP.malas || []).length ? '<div class="alert">Fechas de nacimiento que no parecen correctas y no se guardan: ' + esc(IMP.malas.join('; ')) + '</div>' : '') +
+    (P.some(d => d.eraMenor) ? '<span class="lab">MENORES DE 18 AÑOS</span><span class="sub">Solo pueden venir con su padre o su madre. Cuando el formulario no lo dice, propongo a quién puede ser por los comentarios, el teléfono o el apellido: pulsa para elegirlo o quitarlo. Si es otra persona, indícalo después al añadirlo o en su ficha.</span>' + P.map((d, i) => !d.eraMenor ? '' : '<div class="card" style="border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="font-size:15px;' + (d.menor ? '' : 'text-decoration:line-through') + '">' + nm(i) + '</h2><button class="btn" style="min-height:34px;font-size:12px" onclick="IMP.personas[' + i + '].menor=' + !d.menor + ';pintarRepes()">' + (d.menor ? 'No es menor' : 'Sí es menor') + '</button></div>' +
+      (d.menor ? '<span class="note">' + esc(d.edadTxt) + ' · ' + ((d.padres || []).length ? 'con ' + d.padres.map(x => esc(x.nombre) + (x.ok ? '' : ' <b style="color:var(--warn)">(no lo encuentro en la lista)</b>')).join(' o ') : '<b style="color:var(--bad)">' + ((d.cands || []).length ? '¿quién es su padre o su madre?' : 'no sé quién es su padre o su madre') + '</b>') + (d.poco ? '<br><b style="color:var(--bad)">Aún no tiene 16 años: no se le pondrá al autocompletar.</b>' : '') + '</span>' + ((d.cands || []).length ? '<div class="stack" style="gap:6px">' + d.cands.map((c, k) => '<button class="opt ' + (c.on ? 'on' : '') + '" aria-pressed="' + !!c.on + '" style="height:auto;padding:8px 12px" onclick="padreImp(' + i + ',' + k + ')"><span style="text-align:left;font-weight:600;font-size:13px">' + (c.on ? '✓ ' : '') + esc(c.nombre) + '<br><span class="note" style="font-weight:400">' + esc(c.por) + '</span></span></button>').join('') + '</div>' : '') : '') + '</div>').join('') : '') +
+    (P.some(d => d.totalCom) ? '<span class="lab">DISPONIBILIDAD TOTAL</span><span class="sub">Lo dicen en el comentario. Los marcados cuentan como disponibles todos los días de este formulario, salvo los que han anulado.</span>' + P.map((d, i) => !d.totalCom ? '' : '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;flex:none" ' + (d.total ? 'checked' : '') + ' onchange="IMP.personas[' + i + '].total=this.checked"><span class="note"><b>' + nm(i) + ':</b> ' + esc(d.o.Comentario) + '</span></label>').join('') : '') +
     (sinSexo.length ? '<span class="lab">¿HERMANO O HERMANA?</span><span class="sub">El formulario no lo pregunta. Lo propongo por el nombre; pulsa para corregirlo. Solo hay que hacerlo una vez por persona.</span><div style="display:flex;gap:6px;flex-wrap:wrap">' + sinSexo.sort((a, b) => (P[a].sexo ? 1 : 0) - (P[b].sexo ? 1 : 0)).map(i => { const x = P[i].sexo; return '<button class="optday" style="flex:none;padding:0 10px;font-size:12px;' + (x ? '' : 'border-color:var(--warn);color:var(--warn)') + '" onclick="sexoRepe(' + i + ')">' + nm(i) + ' · <b>' + (x === 'H' ? 'Hno' : x === 'M' ? 'Hna' : '¿?') + '</b></button>'; }).join('') + '</div>' : '') +
     '<button class="btn pri" onclick="guardarImp()">Guardar la lista</button><button class="btn" onclick="IMP=null;cerrarHoja()">Cancelar sin guardar</button>');
   const h = document.querySelector('.sheet'); if (h) h.scrollTop = top;
@@ -2044,6 +2230,8 @@ function importarArchivo(cod, input) {
     const wb = XLSX.read(buf, { type: 'array', cellDates: true });
     const ws = wb.Sheets[wb.SheetNames[0]]; if (!ws['!ref']) throw new Error('El archivo está vacío.');
     const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true });
+    // las fechas de nacimiento llegan con el formato de la celda (a veces mes/día): se pasan a aaaa-mm-dd
+    { const o = XLSX.utils.decode_range(ws['!ref']).s, lim = new Date().getFullYear() - 5; Object.keys(ws).forEach(a => { const v = a[0] !== '!' && ws[a].v; if (!(v instanceof Date) || v.getFullYear() > lim) return; const d = new Date(v.getTime() + 216e5), c = XLSX.utils.decode_cell(a), f = filas[c.r - o.r]; if (f) f[c.c - o.c] = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }); }
     // notas que el equipo pone en las celdas («21.12 - confirmado»)
     const r0 = XLSX.utils.decode_range(ws['!ref']).s.r; let hay = false;
     Object.keys(ws).forEach(a => { if (a[0] === '!' || !ws[a].c) return; const f = filas[XLSX.utils.decode_cell(a).r - r0], x = ws[a].c.map(c => textoNota(c.t)).join(' ').replace(/\s+/g, ' ').trim(); if (f && x) { f.nota = (f.nota ? f.nota + ' · ' : '') + x; hay = true; } });
@@ -2079,9 +2267,9 @@ function vAnadir(ctx, desk) {
     if (r.en && r.en.area === a) { avail = 'Ya está en esta área'; col = 'var(--accent)'; btn = '<button class="btn" disabled style="min-width:88px">Añadido</button>'; }
     else if (r.en) { avail = 'Ya asignado: ' + r.en.area; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px;color:var(--accent);border-color:var(--accent)" onclick="moverAqui(\'' + esc(r.en.id) + '\')">Mover</button><button class="btn" title="Segundo puesto el mismo día: cuenta 0" onclick="asignarP(' + S.bolsaTab + ',' + J(p.id || p.nombre) + ')">+ También</button>'; }
     else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
-    else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
+    else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|disponibilidad total|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
-    return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span><span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
+    return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span>' + (esMenor(p, f) || esTotalUI(r.dd) ? '<div class="tags" style="flex-wrap:wrap">' + (esMenor(p, f) ? '<span class="tag" style="border-color:var(--bad);color:var(--bad)">' + esc(p.nac ? edadTxt(p, f) : 'Menor') + (padresTxt(p) ? ' · con ' + esc(padresTxt(p)) + (padreEn(p, f) ? ' (ya está)' : '') : ' · no consta con quién') + '</span>' : '') + (esTotalUI(r.dd) ? '<span class="tag" style="border-color:var(--ok);color:var(--ok)">Disponibilidad total</span>' : '') + '</div>' : '') + '<span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
   }).join('');
   const falta = x.vac ? 'falta' + (x.vac === 1 ? ' 1 persona' : 'n ' + x.vac + ' personas') : 'completo · se añadirá un hueco';
   return '<header class="bar2"><div class="r">' +
@@ -2113,17 +2301,21 @@ function otroOk() {
   cerrarHoja(); asignarPer(tel && !p.telLista ? Object.assign({}, p, { tel, telNuevo: tel }) : p, x ? x.codigo : 'VOL');
 }
 function asignarP(tab, key) { asignarPer(S.data.bolsas[tab].gente.find(g => (g.id || g.nombre) === key), S.data.bolsas[tab].codigo); }
-function asignarPer(p, codigo) {
+function asignarPer(p, codigo, igual) {
   const ctx = ctxAnadir();
-  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, telNuevo: p.telNuevo, puesto: p.puesto, codigo }], p.nombre + ' añadido a ' + ctx.area).then(() => avisoPareja(p, ctx));
+  if (!igual && esMenor(p, ctx.fecha) && (menos16(p, ctx.fecha) || !padreEn(p, ctx.fecha))) { menorSoloDlg(p, codigo); return; }
+  ponerPer(p, codigo, ctx).then(() => avisoPareja(p, ctx)).catch(() => {});
+}
+function ponerPer(p, codigo, ctx) {
+  const hacer = huecoId => llamar('asignar', [huecoId, { id: p.id, nombre: p.nombre, ba: p.ba, telNuevo: p.telNuevo, puesto: p.puesto, codigo }], p.nombre + ' añadido a ' + ctx.area);
   const v = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre && (!ctx.huecoId || h.id === ctx.huecoId)) || huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
-  if (v) { hacer(v.id).catch(()=>{}); return; }
+  if (v) return hacer(v.id);
   // Sin vacante: se crea un hueco y se ocupa
   const apoyo = zonaDe(ctx.fecha, ctx.area) === 'apoyo';
-  llamar('anadirHueco', [ctx.fecha, ctx.area, apoyo ? (S.data.trabajos[0] || 'SOPORTE') : (p.puesto || 'Peón')]).then(() => {
+  return llamar('anadirHueco', [ctx.fecha, ctx.area, apoyo ? (S.data.trabajos[0] || 'SOPORTE') : (p.puesto || 'Peón')]).then(() => {
     const nv = huecosDe(ctx.fecha, ctx.area).find(h => !h.nombre);
     if (nv) return hacer(nv.id);
-  }).catch(()=>{});
+  });
 }
 function avisoPareja(p, ctx) {
   const pj = parejaDe(p);
@@ -2160,6 +2352,94 @@ function moverAquiOk(huecoId) {
     .then(() => { if (bp) avisoPareja(bp.p, ctx); else volverAlArea(ctx); })
     .catch(()=>{});
 }
+
+/* ---------- Menores acompañados ---------- */
+function padreImp(i, k) { const d = IMP.personas[i], c = d.cands[k]; c.on = !c.on; const s = d.cands.filter(x => x.on); d.padres = s.map(x => ({ nombre: x.nombre, ba: x.ba, ok: true })); d.o.Acompanante = s.map(x => x.nombre).join(' o ') || d.dijo || ''; pintarRepes(); }
+const masAnosUI = (iso, n) => (Number(iso.slice(0, 4)) + n) + iso.slice(4);
+const esMenor = (p, f) => !!p && (p.men === 'si' || (!!p.men && p.men > f)), menos16 = (p, f) => esMenor(p, f) && !!p.nac && masAnosUI(p.nac, 16) > f;
+const esTotalUI = v => /disponibilidad total/i.test(v || '');
+function edadTxt(p, f) { if (!p.nac) return 'menor de edad'; let a = Number(f.slice(0, 4)) - Number(p.nac.slice(0, 4)); if (p.nac.slice(4) > f.slice(4)) a--; return a + ' años'; }
+const viveDia = h => h.viene !== 'NO' && !anulado(h);
+const padreEn = (p, f) => S.data.huecos.find(h => h.fecha === f && h.nombre && viveDia(h) && (p.padres || []).some(x => mismaPers(h.nombre, h.ba, x.nombre, x.ba)));
+const padresTxt = p => (p.padres || []).map(x => x.nombre).join(' o ');
+function menoresDe() { const v = []; S.data.bolsas.forEach(b => b.gente.forEach(p => { if (p.men && !v.some(q => mismaPers(q.nombre, q.ba, p.nombre, p.ba))) v.push(p); })); return v; }
+// Menores puestos sin su padre ni su madre. Sin fecha: todos los días de hoy en adelante
+function solosDe(f) {
+  const hoy = hoyIso(), out = [];
+  menoresDe().forEach(p => S.data.huecos.forEach(h => { if (h.nombre && (f ? h.fecha === f : h.fecha >= hoy) && viveDia(h) && esMenor(p, h.fecha) && mismaPers(h.nombre, h.ba, p.nombre, p.ba) && !out.some(x => x.p === p && x.h.fecha === h.fecha) && !padreEn(p, h.fecha)) out.push({ p, h }); }));
+  return out;
+}
+const claveSolo = x => x.h.fecha + '|' + norm(x.p.nombre);
+function solosHtml(f, est) { const fs = [].concat(f), s = [].concat(...fs.map(solosDe)); return s.length ? '<div class="alert" style="background:var(--bad-l);color:var(--bad);' + (est || 'margin:10px 16px 0') + '">' + (s.length === 1 ? 'Menor puesto sin su padre o su madre: ' : 'Menores puestos sin su padre o su madre: ') + s.map(x => '<button onclick="ir({t:\'ficha\',id:\'' + esc(x.h.id) + '\'})" style="border:0;background:none;padding:0;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer">' + esc(x.p.nombre) + (fs.length > 1 ? ' (' + corto(x.h.fecha) + ')' : '') + '</button>').join('; ') + '</div>' : ''; }
+// Después de cada cambio: si alguien acaba de quedarse solo, sale un aviso fijo abajo hasta que se cierra
+function avisarMenores() {
+  const s = solosDe(), n = s.filter(x => S.menVisto.indexOf(claveSolo(x)) < 0); S.menVisto = s.map(claveSolo);
+  const el = document.getElementById('menaviso'); if (el && !(S.menAviso || []).some(k => S.menVisto.indexOf(k) >= 0)) el.remove();
+  if (!n.length) return;
+  S.menAviso = n.map(claveSolo);
+  const d = document.getElementById('menaviso') || document.body.appendChild(document.createElement('div')); d.id = 'menaviso'; d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:15;max-width:460px;margin:0 auto;background:#fff;border:2px solid var(--bad);border-radius:12px;padding:12px;box-shadow:0 6px 20px rgba(16,24,40,.25);display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.4';
+  d.innerHTML = '<span><b style="color:var(--bad)">' + (n.length === 1 ? 'Un menor se queda' : 'Hay menores que se quedan') + ' sin su padre o su madre.</b><br>' + n.slice(0, 4).map(x => esc(x.p.nombre) + ' · ' + esc(largo(x.h.fecha).toLowerCase())).join('<br>') + (n.length > 4 ? '<br>y ' + (n.length - 4) + ' más' : '') + '</span>' +
+    '<div class="two"><button class="btn" onclick="cierraAvisoMen();S.fecha=\'' + n[0].h.fecha + '\';cerrarHoja();ir({t:\'ficha\',id:\'' + esc(n[0].h.id) + '\'})">Ver ficha</button><button class="btn" onclick="cierraAvisoMen()">Entendido</button></div>';
+}
+function cierraAvisoMen() { const e = document.getElementById('menaviso'); if (e) e.remove(); }
+// Línea de la tarjeta de una persona puesta
+function menorLinea(h) {
+  const p = persona(h.nombre, h.ba); if (!esMenor(p, h.fecha)) return '';
+  const q = padreEn(p, h.fecha), e = edadTxt(p, h.fecha), m16 = menos16(p, h.fecha) ? ' · aún no tiene 16' : '';
+  return '<div class="cmt" style="color:var(--' + (q && !m16 ? 'ok' : 'bad') + ');font-weight:600">' + esc(e.charAt(0).toUpperCase() + e.slice(1) + m16 + (q ? ' · con ' + q.nombre + ' (' + q.area + ')' : ' · falta su padre o su madre' + (padresTxt(p) ? ': ' + padresTxt(p) : ''))) + '</div>';
+}
+function menorFicha(h) {
+  const p = persona(h.nombre, h.ba); if (!esMenor(p, h.fecha)) return '';
+  const q = padreEn(p, h.fecha), nom = padresTxt(p);
+  return '<div class="alert" style="' + (q ? '' : 'background:var(--bad-l);color:var(--bad)') + '"><b>' + (p.nac ? 'Tiene ' + edadTxt(p, h.fecha) : 'Es menor de edad') + '.</b> ' + (menos16(p, h.fecha) ? 'Aún no ha cumplido los 16. ' : '') +
+    (q ? 'Le acompaña ' + esc(q.nombre) + ', que está en ' + esc(q.area) + '.' : nom ? 'Ese día no está ' + esc(nom) + ', y no puede venir solo.' : 'No consta qué padre o madre le acompaña. Indícalo en «Menor de edad…».') + '</div>';
+}
+// Hijos menores que se quedarían solos si esta persona no viene ese día
+function hijosAviso(h) {
+  const es = p => (p.padres || []).some(x => mismaPers(h.nombre, h.ba, x.nombre, x.ba));
+  const v = menoresDe().filter(p => esMenor(p, h.fecha) && es(p) && S.data.huecos.some(x => x.fecha === h.fecha && x.nombre && viveDia(x) && mismaPers(x.nombre, x.ba, p.nombre, p.ba)) && !S.data.huecos.some(x => x.fecha === h.fecha && x.nombre && viveDia(x) && !mismaPers(x.nombre, x.ba, h.nombre, h.ba) && p.padres.some(y => mismaPers(x.nombre, x.ba, y.nombre, y.ba))));
+  return v.length ? '<div class="alert" style="background:var(--bad-l);color:var(--bad)">Acompaña a ' + esc(v.map(p => p.nombre).join(' y ')) + ', menor de edad: se quedaría sin su padre o su madre ese día.</div>' : '';
+}
+// Al añadir a un menor sin su padre ni su madre ese día
+let MS = null;
+function menorSoloDlg(p, codigo) {
+  const ctx = ctxAnadir(), f = ctx.fecha, q = padreEn(p, f); MS = { p, codigo, ctx };
+  const ops = q ? '' : (p.padres || []).map((x, i) => {
+    const bp = bolsaDe(x.nombre, x.ba), en = asignadoEn(x.nombre, f, x.ba), dd = bp ? dispDe(bp.p, f) : '';
+    if (en) return '<div class="alert">' + esc(x.nombre) + ' está en ' + esc(en.area) + ', pero ese día no viene.</div>';
+    if (!bp) return '<div class="alert">' + esc(x.nombre) + ' no está en la lista. Añádelo antes con «Escribir nombre o número».</div>';
+    const no = /^no\b/i.test(dd), txt = no ? (/avis/i.test(dd) ? 'Avisó de que no puede ese día' : 'Ha dicho que no puede ese día') : dd ? 'Ha dicho que puede ese día' + (/entero|todo|total|^s[ií]$/i.test(dd) ? '' : ': ' + dd) : 'No ha dicho si puede ese día: pregúntale antes';
+    return '<button class="opt" style="height:auto;padding:12px 14px" onclick="menorCon(' + i + ')"><span style="font-weight:600;text-align:left">Añadir también a ' + esc(x.nombre) + '<br><span class="note" style="font-weight:400;color:var(--' + (no ? 'bad' : dd ? 'ok' : 'warn') + ')">' + esc(txt) + '</span></span></button>';
+  }).join('');
+  abrirHoja(cab(esc(p.nombre) + (p.nac ? ' tiene ' + edadTxt(p, f) : ' es menor de edad')) + (menos16(p, f) ? '<div class="alert" style="background:var(--bad-l);color:var(--bad)">El ' + esc(largo(f).toLowerCase()) + ' aún no habrá cumplido los 16.</div>' : '') +
+    '<span class="sub">' + (q ? 'Ese día está ' + esc(q.nombre) + ' en ' + esc(q.area) + '.' : 'Tiene que venir con su padre o su madre, y el ' + esc(largo(f).toLowerCase()) + ' no está puesto ninguno.') + '</span>' +
+    (ops ? '<div class="stack">' + ops + '</div>' : q ? '' : '<div class="alert">No consta quién le acompaña.</div>') +
+    (q ? '' : '<button class="btn" onclick="menorDlg(MS.p,true)">' + (ops ? 'Cambiar' : 'Indicar') + ' su padre o su madre…</button>') +
+    '<button class="btn" onclick="menorIgual()">Añadir ' + (q ? 'igualmente' : 'solo al menor por ahora') + '</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function menorIgual() { const m = MS; cerrarHoja(); S.menVisto.push(m.ctx.fecha + '|' + norm(m.p.nombre)); asignarPer(m.p, m.codigo, true); }
+function menorCon(i) {
+  const m = MS, x = m.p.padres[i], bp = bolsaDe(x.nombre, x.ba); cerrarHoja();
+  ponerPer(bp.p, bp.b.codigo, m.ctx).then(() => { m.ctx.huecoId = null; return ponerPer(m.p, m.codigo, m.ctx); }).then(() => volverAlArea(m.ctx)).catch(() => {});
+}
+// Ficha: edad y acompañante escritos a mano. sigue: se viene de añadirlo, y al guardar se vuelve ahí
+let MD = null;
+function menorDlg(p, sigue) {
+  MD = { nombre: p.nombre, ba: p.ba, sigue: !!sigue };
+  const nombres = [...new Set([].concat(...S.data.bolsas.map(b => b.gente.map(g => g.nombre))))].filter(n => n !== p.nombre).sort((a, b) => a.localeCompare(b, 'es'));
+  abrirHoja(cab(esc(p.nombre)) + '<span class="sub">Hasta que cumpla los 18 solo puede venir con su padre o su madre. Se guarda en este libro y vale para todos los días.</span>' +
+    '<label class="lab" for="md-f">FECHA DE NACIMIENTO</label><input class="inp" id="md-f" type="date" value="' + esc(p.nac || '') + '"><span class="sub">Si no la sabes, déjala vacía: contará como menor hasta que la quites.</span>' +
+    '<label class="lab" for="md-p">PADRE O MADRE QUE LE ACOMPAÑA</label><input class="inp" id="md-p" list="md-l" autocomplete="off" placeholder="Escribe y elige de la lista" value="' + esc(padresTxt(p)) + '"><datalist id="md-l">' + nombres.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist><span class="sub">Si pueden ser los dos, escríbelos separados por «o».</span>' +
+    '<button class="btn pri" onclick="menorOk()">Guardar</button>' + (p.men ? '<button class="btn" onclick="menorOk(true)">No es menor de edad</button>' : '') + '<button class="btn" onclick="cerrarHoja()">Cancelar</button>');
+}
+function menorOk(no) {
+  const m = MD, nac = no ? 'no' : val('md-f'), ac = no ? '' : val('md-p'), ctx = m.sigue && MS;
+  if (nac && nac !== 'no' && nac > hoyIso()) { toast('Esa fecha de nacimiento no parece correcta.', true); return; }
+  cerrarHoja();
+  llamar('guardarMenor', [m.nombre, m.ba, nac, ac]).then(() => { if (ctx) { const p = persona(m.nombre, m.ba); asignarPer(p ? Object.assign({}, ctx.p, { men: p.men, nac: p.nac, padres: p.padres }) : ctx.p, ctx.codigo); } }).catch(() => {});
+}
+function menorDeFicha(id) { const h = huecoDe(id); menorDlg(persona(h.nombre, h.ba) || { nombre: h.nombre, ba: h.ba }); }
 
 /* ---------- Buscar ---------- */
 // Disponibilidad de hoy en adelante que ha enviado una persona, para verla al buscarla
@@ -2272,6 +2552,7 @@ function pintarDesk() {
         return '<div class="areawrap" style="border:2px solid ' + (S.deskSel && S.deskSel.area === a && S.deskSel.fecha === S.fecha ? 'var(--accent)' : 'transparent') + '"><button class="areacard" onclick="deskPick(\'' + S.fecha + '\',' + esc(JSON.stringify(a)) + ')"><div class="body"><div class="row"><span class="nm">' + esc(a) + '</span><span class="cv" style="color:' + x.color + '">' + x.have + '/' + x.need + '</span></div><div class="bar"><div style="width:' + x.pct + '%;background:' + x.color + '"></div></div><span class="note">' + esc(x.nota) + '</span></div></button>' + (S.expand ? nombresArea(S.fecha, a) : '') + '</div>';
       }).join('') + '</div>';
   }
+  main = solosHtml(S.deskVista === 'semana' ? w.fechas : S.fecha, 'margin:0') + main;
   // Panel lateral: reutiliza las pantallas móviles
   let side;
   const top = S.pila[S.pila.length - 1];
