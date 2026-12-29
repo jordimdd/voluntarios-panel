@@ -1384,7 +1384,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         // menor de 18: por la fecha de nacimiento, por la edad o porque dice qué padre o madre le acompaña. De los adultos no se guarda la fecha
         { const nc = t(u.Nacimiento), iso = fechaNac(nc), hoy = ahora().slice(0, 10); if (nc && !iso) malas.push(u.Nombre + ': ' + nc);
           if (!iso && u.Acompanante && !t(u.Edad)) u.Edad = 'Menor';
-          x.menor = iso ? masAnos(iso, 18) > hoy : menorDe('', u.Edad) === 'si'; u.Nacimiento = x.menor ? iso : ''; if (!x.menor) u.Acompanante = '';
+          x.menor = iso ? masAnos(iso, 18) > hoy : menorDe('', u.Edad) === 'si'; u.Nacimiento = x.menor ? iso : ''; if (!x.menor) { u.Acompanante = ''; if (iso && !t(u.Edad)) u.Edad = String(Number(hoy.slice(0, 4)) - Number(iso.slice(0, 4)) - (iso.slice(4) > hoy.slice(4) ? 1 : 0)); }
           if (x.menor) { const a = Number(hoy.slice(0, 4)) - Number(iso.slice(0, 4)) - (iso.slice(4) > hoy.slice(4) ? 1 : 0); x.edadTxt = iso ? a + ' años' : /\d/.test(u.Edad) ? t(u.Edad) : 'menor de edad'; x.poco = !!iso && a < 16; } x.eraMenor = x.menor; }
         { const tt = leeTotal(u.Comentario), antes = g.every(o => o.Id) && guard(u, 'Respuestas') === u.Respuestas ? guard(u, 'DispTotal') : ''; x.totalCom = tt.hay; x.total = tt.hay && (antes ? antes === 'Sí' : tt.claro); }
         // días que limita el comentario: de las respuestas anteriores no cuenta el «solo», porque la última puede haberlo cambiado
@@ -1799,7 +1799,7 @@ function nombresArea(f, a) {
   return '<div class="names">' + x.asign.map(h => {
     const nv = h.viene === 'NO', si = h.viene === 'SI';
     const st = [estTxt(h), estCol(h)];
-    return '<button class="mini" onclick="S.deskSel={fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + '};ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span class="n" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) +
+    return '<button class="mini" onclick="S.deskSel={fecha:\'' + f + '\',area:' + esc(JSON.stringify(a)) + '};ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span class="n" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre + edadPar(persona(h.nombre, h.ba), h.fecha)) +
       (h.resp === 'R' ? ' <span class="tag r">R</span>' : '') + (marcas(h).length ? ' <span style="color:var(--warn)" title="' + esc(marcas(h).join(' · ')) + '">●</span>' : '') + '</span><span class="s" style="color:' + st[1] + '">' + st[0] + '</span></button>';
   }).join('') + (x.vac ? '<div class="mini" style="color:var(--warn)"><span class="n">' + x.vac + (x.vac === 1 ? ' vacante' : ' vacantes') + '</span></div>' : '') + '</div>';
 }
@@ -1877,7 +1877,7 @@ function tarjetaPersona(h) {
   return '<div class="person ' + (nv ? 'no' : '') + '">' +
     '<button class="top" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})">' +
       '<div class="av">' + esc(ini(h.nombre)) + '</div>' +
-      '<div style="flex:1;min-width:0"><div class="pname" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="pname" style="text-decoration:' + (nv ? 'line-through' : 'none') + '">' + esc(h.nombre + edadPar(persona(h.nombre, h.ba), h.fecha)) + '</div>' +
       '<div class="tags">' + (tipo ? '<span class="tag">' + esc(tipo) + '</span>' : '') + (loc ? '<span class="tag">' + esc(loc) + '</span>' : '') +
         (h.gc ? '<span class="tag r">GC</span>' : '') + (h.cnt === 0 && h.viene === 'SI' ? '<span class="tag">2º puesto</span>' : '') + estHtml(h) + '</div>' + menorLinea(h) + cmt(h) + '</div>' +
       '<span class="st" style="color:' + (si ? 'var(--ok)' : nv ? 'var(--bad)' : 'var(--muted2)') + '">' + (h.cnt == null ? '—' : h.cnt) + '</span>' +
@@ -1990,7 +1990,7 @@ function vFicha(id, desk) {
     '<span style="font-size:15px;font-weight:600">Ficha del voluntario</span></div></header>' +
     '<section class="pad">' +
       '<div style="display:flex;gap:14px;align-items:center"><div class="av big">' + esc(ini(h.nombre)) + '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><h1 style="margin:0;font-size:22px;font-weight:700">' + esc(h.nombre) + '</h1>' +
+      '<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><h1 style="margin:0;font-size:22px;font-weight:700">' + esc(h.nombre + edadPar(bp && bp.p, h.fecha)) + '</h1>' +
       '<div class="tags"><span class="tag">' + esc(tipo) + '</span>' + (h.gc ? '<span class="tag r">Miembro GC3</span>' : '') + '</div></div></div>' +
       menorFicha(h) + parejaTxt +
       '<div class="panel">' +
@@ -2357,7 +2357,7 @@ function vAnadir(ctx, desk) {
     else if (r.noDisp) { avail = /avis/i.test(r.dd) ? 'Avisó de que no puede ese día' : /comentario/.test(r.dd) ? 'No puede ese día, por su comentario: ' + comTxt(p) : 'No disponible ese día'; col = 'var(--muted2)'; btn = '<button class="btn" style="min-width:88px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     else { avail = (r.dd ? 'Disponible ' : esVol ? 'No ha dicho si puede el ' : 'Libre ') + largo(f).split(' ')[0].toLowerCase() + (r.dd && !/entero|todo|disponibilidad total|^s[ií]$/i.test(r.dd) ? ' · ' + r.dd : ''); col = r.dd || !esVol ? 'var(--ok)' : 'var(--warn)'; btn = '<button class="btn pri" style="min-width:88px;min-height:44px;font-size:14px" onclick="asignarP(' + S.bolsaTab + ',' + JSON.stringify(p.id || p.nombre).replace(/"/g,'&quot;') + ')">Añadir</button>'; }
     const pj = (p.parejaNombre ? ' · con ' + p.parejaNombre : '') + (p.comentario ? ' · ● ' + p.comentario : '') + (p.nota ? ' · Equipo: ' + p.nota : '');
-    return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre) + '</span>' + (esMenor(p, f) || esTotalUI(r.dd) ? '<div class="tags" style="flex-wrap:wrap">' + (esMenor(p, f) ? '<span class="tag" style="border-color:var(--bad);color:var(--bad)">' + esc(p.nac ? edadTxt(p, f) : 'Menor') + (padresTxt(p) ? ' · con ' + esc(padresTxt(p)) + (padreEn(p, f) ? ' (ya está)' : '') : ' · no consta con quién') + '</span>' : '') + (esTotalUI(r.dd) ? '<span class="tag" style="border-color:var(--ok);color:var(--ok)">Disponibilidad total</span>' : '') + '</div>' : '') + '<span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
+    return '<div class="cand"><div class="b"><span class="pname">' + esc(p.nombre + edadPar(p, f)) + '</span>' + (esMenor(p, f) || esTotalUI(r.dd) ? '<div class="tags" style="flex-wrap:wrap">' + (esMenor(p, f) ? '<span class="tag" style="border-color:var(--bad);color:var(--bad)">' + esc(p.nac ? edadTxt(p, f) : 'Menor') + (padresTxt(p) ? ' · con ' + esc(padresTxt(p)) + (padreEn(p, f) ? ' (ya está)' : '') : ' · no consta con quién') + '</span>' : '') + (esTotalUI(r.dd) ? '<span class="tag" style="border-color:var(--ok);color:var(--ok)">Disponibilidad total</span>' : '') + '</div>' : '') + '<span class="m">' + esc(meta + pj) + '</span><span class="a" style="color:' + col + '">' + esc(avail) + '</span></div>' + btn + '</div>';
   }).join('');
   const falta = x.vac ? 'falta' + (x.vac === 1 ? ' 1 persona' : 'n ' + x.vac + ' personas') : 'completo · se añadirá un hueco';
   return '<header class="bar2"><div class="r">' +
@@ -2446,6 +2446,13 @@ function padreImp(i, k) { const d = IMP.personas[i], c = d.cands[k]; c.on = !c.o
 const masAnosUI = (iso, n) => (Number(iso.slice(0, 4)) + n) + iso.slice(4);
 const esMenor = (p, f) => !!p && (p.men === 'si' || (!!p.men && p.men > f)), menos16 = (p, f) => esMenor(p, f) && !!p.nac && masAnosUI(p.nac, 16) > f;
 const esTotalUI = v => /disponibilidad total/i.test(v || '');
+// « (34)» detrás del nombre, solo en pantalla: en el Excel se escribe el nombre a secas. De un menor con fecha de nacimiento, la edad que tendrá ese día
+function edadPar(p, f) {
+  if (!p) return ''; if (p.nac) return ' (' + edadTxt(p, f || hoyIso()).replace(/ años$/, '') + ')';
+  const e = String(p.edad || '').trim(), m = e.match(/\d+/g);
+  return !m ? '' : m.length > 1 || /mas|más|menos|\+|[<>]/i.test(e) ? (e.length <= 14 ? ' (' + e + ')' : '') : +m[0] > 0 && +m[0] < 110 ? ' (' + +m[0] + ')' : '';
+}
+function edadDeHs(hs) { const ps = [...new Set(hs.map(h => persona(h.nombre, h.ba)))]; return ps.length === 1 ? edadPar(ps[0]) : ''; }      // dos personas con el mismo nombre: sin edad
 function edadTxt(p, f) { if (!p.nac) return 'menor de edad'; let a = Number(f.slice(0, 4)) - Number(p.nac.slice(0, 4)); if (p.nac.slice(4) > f.slice(4)) a--; return a + ' años'; }
 const viveDia = h => h.viene !== 'NO' && !anulado(h);
 const padreEn = (p, f) => S.data.huecos.find(h => h.fecha === f && h.nombre && viveDia(h) && (p.padres || []).some(x => mismaPers(h.nombre, h.ba, x.nombre, x.ba)));
@@ -2566,9 +2573,9 @@ function vBuscar() {
     S.data.bolsas.forEach(b => b.gente.forEach(p => { if (norm(p.nombre).indexOf(q) >= 0 && !porPersona[p.nombre]) bolsa.push({ b, p }); }));
     res = Object.keys(porPersona).sort((a,b)=>a.localeCompare(b,'es')).map(n => {
       const hs = porPersona[n].sort((a,b)=>a.fecha.localeCompare(b.fecha));
-      return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n) + '</h2></div>' + dispDeNombre(n, hs) +
+      return '<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="av">' + esc(ini(n)) + '</div><h2 style="font-size:15px">' + esc(n + edadDeHs(hs)) + '</h2></div>' + dispDeNombre(n, hs) +
         '<div class="stack"><span class="lab">DÍAS EN LA PLANIFICACIÓN</span>' + hs.map(h => '<button class="opt" onclick="ir({t:\'ficha\',id:\'' + esc(h.id) + '\'})"><span>' + esc(largo(h.fecha)) + '</span><span style="font-weight:600">' + esc(h.area) + (h.viene === 'NO' ? ' · fiesta' : '') + '</span></button>').join('') + '</div></div>';
-    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span>' + (x.b.codigo === 'GC' && !hayDisp(x.p) && !Object.keys(x.p.fechas || {}).length ? '' : dispFuturaHtml(x.p)) + '</div>' +
+    }).join('') + bolsa.map(x => '<div class="cand"><div class="b"><span class="pname">' + esc(x.p.nombre + edadPar(x.p)) + '</span><span class="m">' + esc(x.b.titulo) + (x.p.tel ? ' · ' + esc(x.p.tel) : '') + '</span><span class="a" style="color:var(--muted2)">Sin asignar en la planificación</span>' + (x.b.codigo === 'GC' && !hayDisp(x.p) && !Object.keys(x.p.fechas || {}).length ? '' : dispFuturaHtml(x.p)) + '</div>' +
       (x.p.tel ? '<a class="btn" href="tel:' + esc(telDig(x.p.tel)) + '" aria-label="Llamar">' + ICON.phone + '</a>' : '') + '</div>').join('');
     if (!res) res = '<p class="note">Nadie coincide con «' + esc(S.qBuscar) + '».</p>';
   } else res = '<p class="note">Escribe al menos dos letras del nombre.</p>';
