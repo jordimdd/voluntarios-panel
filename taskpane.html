@@ -2128,6 +2128,7 @@ function vHoy() {
       '<div class="kpi"><b style="color:var(--bad)">' + r.noVino + '</b><span>No vino</span></div>' +
     '</section>' +
     '<div class="meal"><span>T. Voluntarios (confirmados)</span><b>' + r.comida + '</b></div>' +
+    '<div style="padding:0 16px 10px"><button class="btn" style="width:100%" onclick="avisoDlg()">' + ICON.wa + 'Avisos urgentes por WhatsApp</button></div>' +
     solosHtml(f) + '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
     '<div class="list">' + areas +
       '<button class="btn" onclick="nuevoOficio(\'' + f + '\')">+ Añadir oficio</button>' +
@@ -2275,6 +2276,133 @@ function mensajesDlg() {
     '<label class="lab" for="ms-f">FIRMA</label><input class="inp" id="ms-f" value="' + esc(waFirma()) + '"><button class="btn pri" onclick="mensajesOk()">Guardar</button>');
 }
 function mensajesOk() { const a = [val('ms-o'), val('ms-q'), val('ms-f')]; cerrarHoja(); llamar('guardarMensajes', a).catch(() => {}); }
+
+/* ---------- Aviso a varios: el mismo WhatsApp a los de un día, chat por chat ---------- */
+// El panel solo abre cada chat con el texto puesto; envía una persona. No escribe en el libro.
+// En este navegador queda por dónde ibas, sin nombres ni teléfonos, por si el panel se cierra a medias.
+const avVa = h => !noCuenta(h), avConf = h => h.conf === 'C', avFirma = () => waFirma(), avObra = () => waObra();
+const avHoy = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
+// Avisos preparados: [título, explicación, texto según el día]. Un solo asterisco a cada lado = negrita en WhatsApp. Se envían tal cual, sin saludo ni firma añadidos
+const AVISOS = [
+  ['Empezamos a las 9:30 h', 'Para no molestar a los vecinos. Pide entrar en silencio', f => '*Información importante*\n*Queridos voluntarios:*\n\nDisculpad las horas a las que os llega este mensaje; hemos tenido algún problema con el envío.\n\nSimplemente, informaros de que ' + avRel(f) + 'día *' + diaTexto(f).replace(/^\S+ /, '') + ' de ' + f.slice(0, 4) + '*, y con el fin de evitar molestias a los vecinos, los trabajos comenzarán a las *9:30 h*.\n\nOs pedimos que tengáis en cuenta este horario y que, especialmente a la hora de acceder, intentemos ser lo más prudentes y silenciosos posible, evitando ruidos innecesarios y cualquier molestia a los vecinos.\n\nMuchas gracias a todos por vuestra colaboración, comprensión y compromiso.\n\n*' + avFirma() + '*']
+];
+let AV = null;
+const AVK = 'volAviso';
+const avLee = () => { try { const x = JSON.parse(localStorage.getItem(AVK) || 'null'); return x && x.f >= avHoy() ? x : null; } catch (e) { return null; } };
+function avGuarda() { try { localStorage.setItem(AVK, JSON.stringify({ f: AV.f, solo: AV.solo, sinOf: AV.sinOf, fuera: AV.fuera, txt: AV.txt, tal: AV.tal, modo: AV.modo, env: AV.env, en: !!AV.cola })); } catch (e) { /* sin almacenamiento */ } }
+const avHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+const avTel = t => { let d = String(t || '').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 9) d = '34' + d; return d.length >= 10 ? d : ''; };
+const avNom = n => n.split(',')[1] ? n.split(',')[1].trim() : n.trim().split(' ')[0];
+const avY = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1];
+const avRel = f => { const m = fD(avHoy()); m.setDate(m.getDate() + 1); return f === avHoy() ? 'hoy, ' : fD(f).getTime() === m.getTime() ? 'mañana, ' : 'el '; };
+const avCuando = f => avRel(f) + diaTexto(f);
+// Personas de un día, una vez cada una aunque estén en dos oficios
+function avPersonas(f) {
+  const L = [];
+  huecosDe(f).filter(h => h.nombre && avVa(h)).forEach(h => {
+    const tel = h.tel || (persona(h.nombre, h.ba) || {}).tel || '', y = L.find(x => mismaPers(x.nombre, x.ba, h.nombre, h.ba));
+    if (y) { y.areas.push(h.area); y.conf = y.conf || avConf(h); y.tel = y.tel || tel; return; }
+    L.push({ id: h.id, nombre: h.nombre, ba: h.ba, k: avHash(h.ba ? String(h.ba) : norm(h.nombre)), areas: [h.area], conf: avConf(h), tel: tel });
+  });
+  return L;
+}
+const avElegidas = () => avPersonas(AV.f).filter(p => (!AV.solo || p.conf) && p.areas.some(a => AV.sinOf.indexOf(a) < 0));
+// Chats: quien comparte teléfono (un matrimonio, un padre y su hijo) recibe un solo mensaje
+function avChats() {
+  const C = [];
+  avElegidas().filter(p => AV.fuera.indexOf(p.k) < 0 && avTel(p.tel)).forEach(p => { const d = avTel(p.tel), y = C.find(c => c.tel === d); if (y) y.gente.push(p); else C.push({ tel: d, gente: [p] }); });
+  return C;
+}
+const avTexto = c => AV.tal ? AV.txt.trim() : 'Hola ' + avY(c.gente.map(p => avNom(p.nombre))) + ', ' + (c.gente.length > 1 ? 'os' : 'te') + ' escribimos por un aviso para ' + avCuando(AV.f) + ', en la obra de ' + avObra() + ':\n\n' + AV.txt.trim() + '\n\nPor favor, ' + (c.gente.length > 1 ? 'confirmadnos que habéis' : 'confírmanos que has') + ' leído este mensaje. Muchas gracias.\n\n' + avFirma();
+const avHecho = c => c.gente.every(p => AV.env.indexOf(p.k) >= 0);
+const avDias = () => { const h = avHoy(), D = []; semanas().forEach(w => w.fechas.forEach(f => { if (f >= h && avPersonas(f).length) D.push(f); })); return D.slice(0, 7); };
+function avisoDlg() {
+  if (AV && AV.cola) { avCola(); return; }
+  const D = avDias(), h = avHoy();
+  if (!D.length) { toast('No hay nadie puesto de hoy en adelante.', true); return; }
+  const g = avLee();
+  if (g && g.en && D.indexOf(g.f) >= 0) {
+    AV = Object.assign({ cola: null }, g);
+    const C = avChats(), n = C.filter(avHecho).length;
+    if (n && n < C.length) {
+      abrirHoja(cab('Tienes un aviso a medias') + '<span class="sub">Para ' + esc(avCuando(AV.f)) + '. Has enviado ' + n + ' de ' + C.length + '.</span><div class="panel" style="white-space:pre-wrap;font-size:14px;padding:12px 14px">' + esc(AV.txt) + '</div>' +
+        '<button class="btn pri" onclick="avEmpezar()">Continuar con los que faltan</button><button class="btn" onclick="avNuevo()">Empezar otro aviso</button>');
+      return;
+    }
+  }
+  avNuevo();
+}
+function avNuevo() {
+  const D = avDias(), h = avHoy(), g = avLee();
+  AV = { f: new Date().getHours() < 6 && D[0] === h ? h : S.fecha > h && D.indexOf(S.fecha) >= 0 ? S.fecha : D.find(f => f > h) || D[0], solo: false, sinOf: [], fuera: [], txt: '', base: '', av: -1, tal: false, modo: (g || {}).modo || 'app', env: [], cola: null, ver: false };
+  avLista();
+}
+function avLista() {
+  abrirHoja(cab('Avisos urgentes') + '<span class="sub">Elige un aviso. Después podrás retocar el texto y ver a quién va.</span><div class="stack">' +
+    AVISOS.map((x, i) => [x[0], x[1], i]).concat([['Escribir otro aviso', 'Con saludo, día, obra y firma ya puestos', -1]]).map(x => '<button class="opt" style="height:auto;padding:11px 14px" onclick="avElige(' + x[2] + ')"><span style="font-weight:600;text-align:left">' + esc(x[0]) + '<br><span class="note" style="font-weight:400">' + esc(x[1]) + '</span></span></button>').join('') + '</div>');
+}
+function avElige(i) { AV.av = i; AV.tal = i >= 0; AV.txt = AV.base = i >= 0 ? AVISOS[i][2](AV.f) : ''; avPinta(); }
+function avPinta() {
+  const P = avElegidas(), C = avChats(), sin = P.filter(p => !avTel(p.tel)), areas = areasDe(AV.f).filter(a => avPersonas(AV.f).some(p => p.areas.indexOf(a) >= 0));
+  const b = (on, fn, t) => '<button class="optday ' + (on ? 'on' : '') + '" aria-pressed="' + !!on + '" style="flex:none;padding:0 12px" onclick="' + fn + '">' + t + '</button>', fila = h => '<div style="display:flex;gap:6px;flex-wrap:wrap">' + h + '</div>';
+  abrirHoja(cab(AV.av >= 0 ? esc(AVISOS[AV.av][0]) : 'Aviso a varios') + '<span class="sub">El mismo aviso para todos: te voy abriendo cada chat con el texto puesto. Lo envías tú, uno a uno.</span>' + (AV.env.length ? '' : '<button class="btn" onclick="avLista()">‹ Elegir otro aviso</button>') +
+    (AV.env.length ? '<div class="alert">A quien ya se lo has enviado no le vuelve a salir, aunque cambies el texto. Para escribir otra vez a todos, empieza otro aviso.</div><button class="btn" onclick="avNuevo()">Empezar otro aviso</button>' : '') +
+    '<span class="lab">DÍA</span>' + fila(avDias().map(f => b(f === AV.f, "avDia('" + f + "')", esc(largo(f)))).join('')) +
+    '<span class="lab">A QUIÉN</span>' + fila(b(!AV.solo, 'AV.solo=false;avPinta()', 'Todos los previstos') + b(AV.solo, 'AV.solo=true;avPinta()', 'Solo confirmados')) +
+    '<span class="lab">OFICIOS</span>' + fila(areas.map((a, i) => b(AV.sinOf.indexOf(a) < 0, 'avOf(' + i + ')', esc(a))).join('')) +
+    '<button class="btn" style="min-height:38px;font-size:13px" onclick="AV.ver=!AV.ver;avPinta()">' + (AV.ver ? 'Ocultar la lista' : 'Ver la lista o quitar a alguien') + '</button>' +
+    (AV.ver ? '<div class="stack">' + P.map(p => { const no = AV.fuera.indexOf(p.k) >= 0; return '<button class="opt" onclick="avFuera(\'' + p.k + '\')"><span style="font-weight:600;text-align:left;text-decoration:' + (no ? 'line-through' : 'none') + '">' + esc(p.nombre) + '<br><span class="note" style="font-weight:400">' + esc(p.areas.join(', ')) + (avTel(p.tel) ? '' : ' · sin teléfono') + '</span></span><span class="note">' + (no ? 'Volver a poner' : 'Quitar') + '</span></button>'; }).join('') + '</div>' : '') +
+    '<label class="lab" for="av-t">AVISO</label><textarea class="inp" id="av-t" style="min-height:' + (AV.tal ? 230 : 110) + 'px" placeholder="Ej.: Por la lluvia, empezamos a las 10:00 en lugar de a las 8:00." oninput="AV.txt=this.value;avPrevia()">' + esc(AV.txt) + '</textarea>' +
+    '<span class="lab"' + (AV.tal ? ' hidden' : '') + '>ASÍ LLEGARÁ</span><div class="panel" id="av-p"' + (AV.tal ? ' hidden' : '') + ' style="' + (AV.tal ? 'display:none;' : '') + 'white-space:pre-wrap;font-size:13px;padding:12px 14px;color:var(--muted)"></div>' +
+    avSinTel(sin) +
+    '<span class="lab">ABRIR CON</span>' + fila(b(AV.modo === 'app', "AV.modo='app';avPinta()", 'La aplicación') + b(AV.modo === 'web', "AV.modo='web';avPinta()", 'WhatsApp Web')) +
+    '<button class="btn pri" id="av-ok" onclick="avEmpezar()">' + (C.length ? '' + (AV.env.length ? 'Seguir: ' : 'Empezar: ') + C.filter(c => !avHecho(c)).length + ' por enviar' : 'Nadie a quien escribir') + '</button>');
+  avPrevia();
+}
+function avPrevia() {
+  const C = avChats(), p = document.getElementById('av-p'), k = document.getElementById('av-ok'), ok = C.length && AV.txt.trim();
+  p.textContent = C.length ? avTexto(C[0]).replace('\n\n\n\n', '\n\n…\n\n') : '—'; k.disabled = !ok; k.style.opacity = ok ? '' : '.45';
+}
+// Cambiar de pantalla sin perder por dónde iba la hoja
+function avDia(f) { AV.f = f; if (AV.av >= 0 && AV.txt === AV.base) AV.txt = AV.base = AVISOS[AV.av][2](f); AV.sinOf = []; AV.fuera = []; AV.env = []; avPinta(); }
+function avOf(i) { const a = areasDe(AV.f).filter(x => avPersonas(AV.f).some(p => p.areas.indexOf(x) >= 0))[i], j = AV.sinOf.indexOf(a); if (j < 0) AV.sinOf.push(a); else AV.sinOf.splice(j, 1); avPinta(); }
+function avFuera(k) { const j = AV.fuera.indexOf(k); if (j < 0) AV.fuera.push(k); else AV.fuera.splice(j, 1); avPinta(); }
+const avSinTel = L => { L = L.filter(p => AV.fuera.indexOf(p.k) < 0); return L.length ? '<div class="alert">' + (L.length === 1 ? 'Una persona no tiene' : L.length + ' personas no tienen') + ' teléfono y no recibirá' + (L.length === 1 ? '' : 'n') + ' el aviso. Pulsa para ponerlo:</div><div class="stack">' + L.map(p => '<button class="opt" onclick="avPonTel(\'' + esc(p.id) + '\')"><span style="font-weight:600;text-align:left">' + esc(p.nombre) + '</span><span class="note">Poner teléfono</span></button>').join('') + '</div>' : ''; };
+function avPonTel(id) {
+  abrirHoja(cab('Teléfono de ' + esc(huecoDe(id).nombre)) + '<label class="lab" for="av-n">TELÉFONO</label><input class="inp" id="av-n" type="tel" placeholder="600 000 000"><span class="sub">Se guarda en este libro para los próximos WhatsApp.</span>' +
+    '<button class="btn pri" onclick="avTelOk(\'' + esc(id) + '\')">Guardar</button><button class="btn" onclick="avSigue()">Volver</button>');
+}
+const avSigue = () => { if (AV.cola) avCola(); else avPinta(); };
+function avTelOk(id) {
+  const n = val('av-n'); if (!avTel(n) || avTel(n).length > 15) { toast('El teléfono no parece correcto: revisa las cifras.', true); return; }
+  llamar('guardarTel', [id, n]).then(() => { if (AV.cola) avRehaz(); avSigue(); }).catch(() => {});
+}
+// La cola: primero lo que falta. Quien ya lo ha recibido no vuelve a salir
+function avRehaz() { AV.cola = avChats(); AV.i = AV.cola.findIndex(c => !avHecho(c)); AV.abierto = false; }
+function avEmpezar() { if (!AV.txt.trim()) return; avRehaz(); avGuarda(); avCola(); }
+const avHref = c => (AV.modo === 'web' ? 'https://web.whatsapp.com/send?' : 'https://api.whatsapp.com/send?') + 'phone=' + c.tel + '&text=' + encodeURIComponent(avTexto(c));
+const avQuien = c => avY(c.gente.map(p => p.nombre));
+const avSig = () => { const n = AV.cola.length; for (let j = 1; j < n; j++) { const i = (AV.i + j) % n; if (!avHecho(AV.cola[i])) return i; } return -1; };
+function avCola() {
+  const n = AV.cola.length, he = AV.cola.filter(avHecho).length, c = AV.cola[AV.i], s = c ? avSig() : -1;
+  const a = (t, x, fn) => '<a class="btn pri" id="av-abrir" href="' + esc(avHref(x)) + '" target="_blank" rel="noopener" onclick="' + fn + '">' + ICON.wa + t + '</a>';
+  const lista = '<div class="stack">' + AV.cola.map((x, i) => '<button class="opt" onclick="avIr(' + i + ')"><span style="font-weight:600;text-align:left">' + esc(avQuien(x)) + '</span><span class="note" style="color:' + (avHecho(x) ? 'var(--ok)' : 'inherit') + '">' + (avHecho(x) ? '✓ Enviado' : i === AV.i ? 'Ahora' : 'Falta') + '</span></button>').join('') + '</div>';
+  const barra = '<div class="bar"><div style="width:' + (n ? Math.round(he / n * 100) : 0) + '%;background:var(--ok)"></div></div>';
+  let m;
+  if (!c) m = '<div class="alert" style="background:var(--ok-l);color:var(--ok)">Aviso enviado en los ' + n + ' chats.</div>' + avSinTel(avElegidas().filter(p => !avTel(p.tel))) + '<button class="btn pri" onclick="avFin()">Terminar</button>';
+  else if (!AV.abierto) m = '<div class="panel" style="padding:12px 14px"><b>' + esc(avQuien(c)) + '</b><div style="white-space:pre-wrap;font-size:13px;color:var(--muted);margin-top:6px">' + esc(avTexto(c)) + '</div></div>' + a('Abrir el chat', c, 'avAbre(false)') + (s >= 0 ? '<button class="btn" onclick="avIr(' + s + ')">Dejar para después</button>' : '');
+  else m = '<div class="panel" style="padding:12px 14px">¿Lo has enviado a <b>' + esc(avQuien(c)) + '</b>?</div>' +
+    (s >= 0 ? a('Sí. Abrir el siguiente: ' + esc(avY(AV.cola[s].gente.map(p => avNom(p.nombre)))), AV.cola[s], 'avAbre(true)') + '<button class="btn" onclick="avSi()">Sí, y parar aquí</button>' : '<button class="btn pri" onclick="avSi()">Sí, enviado</button>') +
+    '<button class="btn" onclick="AV.abierto=false;avCola()">No, volver a abrirlo</button>';
+  abrirHoja(cab('Aviso: ' + he + ' de ' + n + ' enviados') + '<span class="sub">Para ' + esc(avCuando(AV.f)) + '</span>' + barra + m + '<span class="lab">CHATS</span>' + lista +
+    (c ? '<button class="btn link" onclick="avCambia()">Cambiar el aviso o a quién va</button>' : ''));
+}
+function avMarca() { AV.cola[AV.i].gente.forEach(p => { if (AV.env.indexOf(p.k) < 0) AV.env.push(p.k); }); }
+function avAbre(sig) { setTimeout(() => { if (sig) { const s = avSig(); avMarca(); AV.i = s; } AV.abierto = true; avGuarda(); avCola(); }, 300); }      // deja que el enlace se abra antes de cambiar la pantalla
+function avSi() { const s = avSig(); avMarca(); AV.i = s; AV.abierto = false; avGuarda(); avCola(); }
+function avIr(i) { const c = AV.cola[i]; if (avHecho(c)) AV.env = AV.env.filter(k => !c.gente.some(p => p.k === k)); AV.i = i; AV.abierto = false; avGuarda(); avCola(); }
+function avCambia() { AV.cola = null; avPinta(); }
+function avFin() { AV.cola = null; avGuarda(); AV = null; cerrarHoja(); }
 
 /* ---------- 3. Ficha ---------- */
 function vFicha(id, desk) {
@@ -2981,7 +3109,7 @@ function pintarDesk() {
 
   el.innerHTML = '<header class="dhead"><div><div class="proj">Proyecto · Coordinación</div><h1>' + esc(S.data.proyecto) + '</h1></div>' +
       '<div style="display:flex;gap:10px;align-items:center"><span style="font-size:12px;opacity:.85">' + esc(S.data.usuario || '') + '</span><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></div></header>' +
-    '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button></nav>' +
+    '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button><button onclick="avisoDlg()">Avisos urgentes</button></nav>' +
       '<div class="dseg" role="group" aria-label="Vista"><button class="' + (S.deskVista === 'semana' ? 'on' : '') + '" onclick="S.deskVista=\'semana\';pintar()">Semana</button><button class="' + (S.deskVista === 'dia' ? 'on' : '') + '" onclick="S.deskVista=\'dia\';pintar()">Día</button></div></div>' +
     '<div class="dbody"><main class="dmain"><div class="dkpis">' + kpis.map(k => '<div class="dkpi"><b style="color:' + (k[2] || 'inherit') + '">' + k[0] + '</b> <span>' + k[1] + '</span></div>').join('') + '</div>' + main + '</main>' +
     '<aside class="dside" aria-label="Detalle">' + side + '</aside></div>';
