@@ -272,34 +272,66 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     return '';
   }
 
+  /* ---------- lectura por partes: Excel en la web no admite respuestas de más de 5 MB ---------- */
+  const esGrande = e => /PayloadSizeLimit/i.test((e && e.code) || '') || /carga de la respuesta|response payload/i.test((e && e.message) || '');
+  // Semanas en grupos pequeños; si un grupo aún no cabe, lo parte por la mitad. pedir(ctx, x) devuelve una función que recoge el resultado
+  async function porPartes(xs, tam, pedir) {
+    const out = [];
+    for (let i = 0; i < xs.length;) {
+      const lote = xs.slice(i, i + tam);
+      try {
+        out.push(...await Excel.run(async ctx => { const g = lote.map(x => pedir(ctx, x)); await ctx.sync(); return g.map(f => f()); }));
+        i += lote.length;
+      } catch (e) {
+        if (!esGrande(e)) throw e;
+        if (lote.length === 1) throw new Error('La pestaña «' + lote[0].nombre + '» es demasiado grande para Excel en la web.');
+        tam = Math.ceil(lote.length / 2);
+      }
+    }
+    return out;
+  }
+  // Lo usado de cada hoja, hasta la última celda con datos: las filas que solo tienen formato (bordes, colores) no se piden
+  async function leerUsados(ctx, hojas, campos) {
+    const MAX = 10000, CAB = 'isNullObject,rowIndex,columnIndex,rowCount,columnCount', out = {}, trozos = [];
+    const q = hojas.map(ws => { const u = ws.getUsedRangeOrNullObject(), d = ws.getUsedRangeOrNullObject(true); u.load(CAB); d.load(CAB); return { ws, u, d }; });
+    if (!q.length) return out;
+    await ctx.sync();
+    q.forEach(({ ws, u, d }) => {
+      if (u.isNullObject) { out[ws.name] = null; return; }
+      const o = out[ws.name] = {}; campos.forEach(k => { o[k] = d.isNullObject ? [['']] : []; });
+      if (d.isNullObject) return;
+      const c1 = u.columnIndex + 1, c2 = d.columnIndex + d.columnCount, fin = d.rowIndex + d.rowCount, paso = Math.max(1, Math.floor(MAX / ((c2 - c1 + 1) * campos.length)));
+      for (let r = u.rowIndex + 1; r <= fin; r += paso) { const h = Math.min(fin, r + paso - 1); trozos.push({ ws, o, a: dir(c1, r) + ':' + dir(c2, h), n: (h - r + 1) * (c2 - c1 + 1) * campos.length }); }
+    });
+    for (let i = 0; i < trozos.length;) {
+      const lote = []; let n = 0;
+      while (i < trozos.length && (!lote.length || n + trozos[i].n <= MAX)) { n += trozos[i].n; lote.push(trozos[i++]); }
+      lote.forEach(x => { x.r = x.ws.getRange(x.a); x.r.load(campos.join(',')); });
+      await ctx.sync();
+      lote.forEach(x => campos.forEach(k => { x.r[k].forEach(f => x.o[k].push(f)); }));
+    }
+    return out;
+  }
+  async function leerUsado(ctx, ws) { ws.load('name'); await ctx.sync(); const x = (await leerUsados(ctx, [ws], ['values']))[ws.name]; return x ? x.values : []; }
+
   /* ---------- lectura ---------- */
   let C = null;   // copia en memoria de lo último leído
   async function leerHojas(nombres) {   // null = todas
-    return Excel.run(async ctx => {
+    const conCombinadas = Office.context.requirements.isSetSupported('ExcelApi', '1.13');
+    const { todas, otras } = await Excel.run(async ctx => {
       const wss = ctx.workbook.worksheets; wss.load('items/name'); await ctx.sync();
-      const todas = wss.items.map(w => w.name), sems = [], otras = {};
-      const conCombinadas = Office.context.requirements.isSetSupported('ExcelApi', '1.13');
-      wss.items.forEach(ws => {
-        const m = ws.name.match(SEM_RE);
-        if (m && (!nombres || nombres.indexOf(ws.name) >= 0)) {
-          const r = ws.getRange(RANGO); r.load('values');
-          const col = BLOQUES.map(b => ws.getRange(dir(b, FILA0) + ':' + dir(b, TOPE)).getCellProperties({ format: { fill: { color: true } } }));
-          let mg = null;
-          if (conCombinadas) { mg = ws.getRange('B' + FILA0 + ':AE' + TOPE).getMergedAreasOrNullObject(); mg.load('isNullObject,areas/items/rowIndex,areas/items/columnIndex,areas/items/columnCount'); }
-          sems.push({ nombre: ws.name, n: Number(m[1]), r, col, mg });
-        } else if (ws.name === HOJA_APP || ws.name === HOJA_VOL || ws.name === HOJA_ASI) {
-          const r = ws.getUsedRangeOrNullObject(); r.load('values,isNullObject'); otras[ws.name] = r;
-        }
-      });
-      await ctx.sync();
-      return {
-        hojas: todas,
-        semanas: sems.map(s => analizar(s.nombre, s.n, s.r.values, s.col.map(c => c.value.map(f => f[0].format.fill.color)), s.mg && !s.mg.isNullObject ? s.mg.areas.items.map(a => ({ f: a.rowIndex + 1, c: a.columnIndex + 1, n: a.columnCount })) : null)),
-        app: leerApp(otras[HOJA_APP] && !otras[HOJA_APP].isNullObject ? otras[HOJA_APP].values : null),
-        asi: leerAsi(otras[HOJA_ASI] && !otras[HOJA_ASI].isNullObject ? otras[HOJA_ASI].values : null),
-        vol: otras[HOJA_VOL] && !otras[HOJA_VOL].isNullObject ? otras[HOJA_VOL].values : null
-      };
+      return { todas: wss.items.map(w => w.name), otras: await leerUsados(ctx, wss.items.filter(w => w.name === HOJA_APP || w.name === HOJA_VOL || w.name === HOJA_ASI), ['values']) };
     });
+    const sems = todas.map(n => ({ nombre: n, m: n.match(SEM_RE) })).filter(x => x.m && (!nombres || nombres.indexOf(x.nombre) >= 0));
+    const semanas = await porPartes(sems, 4, (ctx, x) => {
+      const ws = ctx.workbook.worksheets.getItem(x.nombre), r = ws.getRange(RANGO); r.load('values');
+      const col = BLOQUES.map(b => ws.getRange(dir(b, FILA0) + ':' + dir(b, TOPE)).getCellProperties({ format: { fill: { color: true } } }));
+      let mg = null;
+      if (conCombinadas) { mg = ws.getRange('B' + FILA0 + ':AE' + TOPE).getMergedAreasOrNullObject(); mg.load('isNullObject,areas/items/rowIndex,areas/items/columnIndex,areas/items/columnCount'); }
+      return () => analizar(x.nombre, Number(x.m[1]), r.values, col.map(c => c.value.map(f => f[0].format.fill.color)), mg && !mg.isNullObject ? mg.areas.items.map(a => ({ f: a.rowIndex + 1, c: a.columnIndex + 1, n: a.columnCount })) : null);
+    });
+    const val = h => otras[h] ? otras[h].values : null;
+    return { hojas: todas, semanas, app: leerApp(val(HOJA_APP)), asi: leerAsi(val(HOJA_ASI)), vol: val(HOJA_VOL) };
   }
   async function leer(nombres) {
     const x = await leerHojas(C ? nombres : null);
@@ -783,8 +815,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     await Excel.run(async ctx => {
       let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_APP); await ctx.sync();
       if (ws.isNullObject) { ws = ctx.workbook.worksheets.add(HOJA_APP); ws.getRange('A1:B1').values = [['Clave', 'Valor']]; ws.visibility = 'Hidden'; }
-      const r = ws.getUsedRange(); r.load('values'); await ctx.sync();
-      const v = r.values.map(x => x.slice());
+      const v = (await leerUsado(ctx, ws)).map(x => x.slice());
       Object.keys(claves).forEach(k => {
         let i = v.findIndex(x => t(x[0]) === k); if (i < 0) { i = v.length; v.push([k, '']); }
         ws.getRange('A' + (i + 1) + ':B' + (i + 1)).values = [[k, claves[k]]];
@@ -886,11 +917,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       let ws;
       if (hoja) {
         ws = ctx.workbook.worksheets.getItem(hoja);
-        const u = ws.getUsedRangeOrNullObject(); u.load('isNullObject,values'); await ctx.sync();
-        const a1 = u.isNullObject ? '' : t(u.values[0][0]), vacia = u.isNullObject || u.values.every(f => f.every(v => t(v) === ''));
+        const u = await leerUsado(ctx, ws);
+        const a1 = u.length ? t(u[0][0]) : '', vacia = u.every(f => f.every(v => t(v) === ''));
         if (!vacia && a1 !== TOT_A1) { if (soloSiExiste) return; throw new Error('La hoja «' + hoja + '» tiene otros datos. Déjala vacía o cámbiale el nombre y repite.'); }
         if (vacia && soloSiExiste) return;
-        if (!vacia) u.clear();
+        if (!vacia) ws.getUsedRange().clear();
       } else { if (soloSiExiste) return; ws = ctx.workbook.worksheets.add('Totales Asistencias'); }
       const nc = 3 + T.cols.length, F = colL(nc), n = T.P.length;
       ws.getRange('A2:' + F + '2').numberFormat = [Array(nc).fill('@')];      // que «22/12» no se convierta en fecha
@@ -938,7 +969,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       let ws = ctx.workbook.worksheets.getItemOrNullObject(HOJA_VOL); await ctx.sync();
       let v = [];
       if (ws.isNullObject) ws = ctx.workbook.worksheets.add(HOJA_VOL);
-      else { const u = ws.getUsedRangeOrNullObject(); u.load('values,isNullObject'); await ctx.sync(); if (!u.isNullObject) v = u.values; }
+      else v = await leerUsado(ctx, ws);
       if (!v.length || !v[0].some(c => norm(c) === 'nombre')) { if (!pon) return; if (v.some(f => f.some(c => t(c)))) throw new Error('La hoja «' + HOJA_VOL + '» no tiene la columna Nombre.'); v = [CAB_VOL.slice()]; const c = ws.getRange('A1:' + colL(CAB_VOL.length) + '1'); c.values = v; c.format.font.bold = true; }
       const ix = k => v[0].findIndex(c => norm(c) === norm(k)), iN = ix('Nombre'), iB = ix('BA'); let iF = ix('Fechas');
       if (iF < 0) { if (!pon) return; iF = v[0].length; ws.getRange(dir(iF + 1, 1)).values = [['Fechas']]; }

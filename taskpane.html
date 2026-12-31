@@ -295,31 +295,64 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     return { info: p.disp.some(Boolean), hoy: p.disp[diaSemana(f)] || '' };
   }
 
+  /* ---------- lectura por partes: Excel en la web no admite respuestas de más de 5 MB ---------- */
+  const esGrande = e => /PayloadSizeLimit/i.test((e && e.code) || '') || /carga de la respuesta|response payload/i.test((e && e.message) || '');
+  // Semanas en grupos pequeños; si un grupo aún no cabe, lo parte por la mitad. pedir(ctx, x) devuelve una función que recoge el resultado
+  async function porPartes(xs, tam, pedir) {
+    const out = [];
+    for (let i = 0; i < xs.length;) {
+      const lote = xs.slice(i, i + tam);
+      try {
+        out.push(...await Excel.run(async ctx => { const g = lote.map(x => pedir(ctx, x)); await ctx.sync(); return g.map(f => f()); }));
+        i += lote.length;
+      } catch (e) {
+        if (!esGrande(e)) throw e;
+        if (lote.length === 1) throw new Error('La pestaña «' + lote[0].nombre + '» es demasiado grande para Excel en la web.');
+        tam = Math.ceil(lote.length / 2);
+      }
+    }
+    return out;
+  }
+  // Lo usado de cada hoja, hasta la última celda con datos: las filas que solo tienen formato (bordes, colores) no se piden
+  async function leerUsados(ctx, hojas, campos) {
+    const MAX = 10000, CAB = 'isNullObject,rowIndex,columnIndex,rowCount,columnCount', out = {}, trozos = [];
+    const q = hojas.map(ws => { const u = ws.getUsedRangeOrNullObject(), d = ws.getUsedRangeOrNullObject(true); u.load(CAB); d.load(CAB); return { ws, u, d }; });
+    if (!q.length) return out;
+    await ctx.sync();
+    q.forEach(({ ws, u, d }) => {
+      if (u.isNullObject) { out[ws.name] = null; return; }
+      const o = out[ws.name] = {}; campos.forEach(k => { o[k] = d.isNullObject ? [['']] : []; });
+      if (d.isNullObject) return;
+      const c1 = u.columnIndex + 1, c2 = d.columnIndex + d.columnCount, fin = d.rowIndex + d.rowCount, paso = Math.max(1, Math.floor(MAX / ((c2 - c1 + 1) * campos.length)));
+      for (let r = u.rowIndex + 1; r <= fin; r += paso) { const h = Math.min(fin, r + paso - 1); trozos.push({ ws, o, a: dir(c1, r) + ':' + dir(c2, h), n: (h - r + 1) * (c2 - c1 + 1) * campos.length }); }
+    });
+    for (let i = 0; i < trozos.length;) {
+      const lote = []; let n = 0;
+      while (i < trozos.length && (!lote.length || n + trozos[i].n <= MAX)) { n += trozos[i].n; lote.push(trozos[i++]); }
+      lote.forEach(x => { x.r = x.ws.getRange(x.a); x.r.load(campos.join(',')); });
+      await ctx.sync();
+      lote.forEach(x => campos.forEach(k => { x.r[k].forEach(f => x.o[k].push(f)); }));
+    }
+    return out;
+  }
+  async function leerUsado(ctx, ws) { ws.load('name'); await ctx.sync(); const x = (await leerUsados(ctx, [ws], ['values']))[ws.name]; return x ? x.values : []; }
+
   /* ---------- lectura del libro ---------- */
   async function leer() {
-    return Excel.run(async ctx => {
-      const wss = ctx.workbook.worksheets;
-      wss.load('items/name');
-      await ctx.sync();
-      const pet = [];
-      wss.items.forEach(ws => {
-        const m = ws.name.match(SEM_RE);
-        if (m) { const r = ws.getRange(RANGO); r.load('values,formulas'); pet.push({ tipo: 'sem', nombre: ws.name, n: Number(m[1]), r }); }
-        else if (ws.name === HOJA_APP || ws.name === HOJA_DV || ws.name === HOJA_ASI || BOLSAS.some(b => b.hoja === ws.name)) {
-          const r = ws.getUsedRangeOrNullObject(); r.load('values,formulas,rowCount'); pet.push({ tipo: 'otra', nombre: ws.name, r });
-        }
-      });
-      await ctx.sync();
-      const L = { semanas: [], otras: {}, hojas: wss.items.map(w => w.name) };
-      pet.forEach(p => {
-        if (p.tipo === 'sem') L.semanas.push(analizarSemana(p.nombre, p.n, p.r.values, p.r.formulas));
-        else L.otras[p.nombre] = p.r.isNullObject ? { values: [], formulas: [] } : { values: p.r.values, formulas: p.r.formulas };
-      });
-      L.semanas.sort((a, b) => a.n - b.n);
-      L.app = leerApp(L.otras[HOJA_APP]);
-      L.asi = leerAsi((L.otras[HOJA_ASI] || {}).values);
-      return L;
+    const { hojas, otras } = await Excel.run(async ctx => {
+      const wss = ctx.workbook.worksheets; wss.load('items/name'); await ctx.sync();
+      return { hojas: wss.items.map(w => w.name), otras: await leerUsados(ctx, wss.items.filter(w => !SEM_RE.test(w.name) && (w.name === HOJA_APP || w.name === HOJA_DV || w.name === HOJA_ASI || BOLSAS.some(b => b.hoja === w.name))), ['values', 'formulas']) };
     });
+    const L = { semanas: [], otras: {}, hojas };
+    Object.keys(otras).forEach(h => { L.otras[h] = otras[h] || { values: [], formulas: [] }; });
+    L.semanas = await porPartes(hojas.map(n => ({ nombre: n, m: n.match(SEM_RE) })).filter(x => x.m), 4, (ctx, x) => {
+      const r = ctx.workbook.worksheets.getItem(x.nombre).getRange(RANGO); r.load('values,formulas');
+      return () => analizarSemana(x.nombre, Number(x.m[1]), r.values, r.formulas);
+    });
+    L.semanas.sort((a, b) => a.n - b.n);
+    L.app = leerApp(L.otras[HOJA_APP]);
+    L.asi = leerAsi((L.otras[HOJA_ASI] || {}).values);
+    return L;
   }
 
   function analizarSemana(nombre, n, V, F) {
@@ -798,8 +831,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       }
       const cab = ['Clave', 'Asistencia', 'Notas', 'Estado', 'Avisado'];
       ws.getRange('A1:E1').values = [cab];
-      const r = ws.getUsedRange(); r.load('values'); await ctx.sync();
-      const vals = r.values;
+      const vals = await leerUsado(ctx, ws);
       Object.keys(claves).forEach(k => {
         let i = vals.findIndex(x => t(x[0]) === k);
         const o = Object.assign({}, i >= 0 ? { asis: t(vals[i][1]), notas: t(vals[i][2]), estado: t(vals[i][3]), aviso: t(vals[i][4]) } : L.app.filas[k] || {}, claves[k]);
@@ -1134,11 +1166,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       let ws;
       if (hoja) {
         ws = ctx.workbook.worksheets.getItem(hoja);
-        const u = ws.getUsedRangeOrNullObject(); u.load('isNullObject,values'); await ctx.sync();
-        const vacia = u.isNullObject || u.values.every(f => f.every(v => t(v) === ''));
-        if (!vacia && t(u.values[0][0]) !== TOT_A1) { if (soloSiExiste) return; throw new Error('La hoja «' + hoja + '» tiene otros datos. Déjala vacía o cámbiale el nombre y repite.'); }
+        const u = await leerUsado(ctx, ws);
+        const vacia = u.every(f => f.every(v => t(v) === ''));
+        if (!vacia && t(u[0][0]) !== TOT_A1) { if (soloSiExiste) return; throw new Error('La hoja «' + hoja + '» tiene otros datos. Déjala vacía o cámbiale el nombre y repite.'); }
         if (vacia && soloSiExiste) return;
-        if (!vacia) u.clear();
+        if (!vacia) ws.getUsedRange().clear();
       } else { if (soloSiExiste) return; ws = ctx.workbook.worksheets.add('Totales Asistencias'); }
       const F = colL(4 + T.cols.length), n = T.P.length;
       ws.getRange('A2:' + F + '2').numberFormat = [Array(4 + T.cols.length).fill('@')];
