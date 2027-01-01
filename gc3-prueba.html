@@ -1027,14 +1027,14 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
   // conLunes: cómo queda la semana. Los que no nombran un día no se tocan
   async function ponerBotones(ctx, ws, conLunes) {
     try {
-      const x = TODOS.map(b => ws.getRange(dir(b, 7))), y = ws.getRange('A' + FILA0), fs = ws.shapes;
-      x.forEach(c => c.load('left,top')); y.load('top'); fs.load('items/type,items/left,items/top,items/width,items/height'); await ctx.sync();
+      const x = TODOS.map(b => ws.getRange(dir(b, 7))), z = TODOS.map(b => ws.getRange(dir(b + 5, 7))), y = ws.getRange('A' + FILA0), fs = ws.shapes;
+      x.concat(z).forEach(c => c.load('left,top')); y.load('top'); fs.load('items/type,items/left,items/top,items/width,items/height'); await ctx.sync();
       const q = fs.items.filter(f => f.type === 'GeometricShape' && f.top + f.height / 2 >= x[0].top && f.top + f.height / 2 < y.top).map(f => ({ f, t: f.textFrame.textRange }));
       q.forEach(b => b.t.load('text')); await ctx.sync();
       q.forEach(({ f, t: tx }) => {
         const k = DIAS.findIndex(d => norm(tx.text).split(' ').indexOf(norm(d)) >= 0), lunes = (k + 6) % 7, j = lunes - (conLunes ? 0 : 1);
         const i = x.filter(c => c.left <= f.left + f.width / 2).length - 1;
-        if (k >= 0 && i >= 0 && j >= 0 && j < (conLunes ? 6 : 5) && i !== j) f.left += x[j].left - x[i].left;
+        if (k >= 0 && i >= 0 && j >= 0 && j < (conLunes ? 6 : 5) && i !== j) f.left = Math.min(f.left + z[j].left - z[i].left, z[j].left - f.width - 4);      // alineado con el final de la cabecera: los días no miden lo mismo
       });
       await ctx.sync();
     } catch (e) { console.warn('Botones de los días', e); }      // la semana sirve igual
