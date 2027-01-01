@@ -995,14 +995,23 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
    * las tablas de la derecha se corren enteras porque se insertan columnas completas delante de ellas.
    */
   const isoASerial = f => Math.round((Date.parse(f + 'T00:00:00Z') - EPOCH) / 86400000);
-  const SEM_FECHA = /^semana\s*\(\d+\)\s*\d\d-\d\d$/i;
-  const nombreSem = (n, serie) => { const f = serialAIso(serie); return 'Semana (' + n + ') ' + f.slice(8) + '-' + f.slice(5, 7); };
+  const SEM_FECHA = /^semana\s*\(\d+\)\s*(\d{1,2})-(\d{1,2})$/i;
+  // La pestaña lleva la fecha del lunes, con ceros o sin ellos («05-01» o «5-1») según la última que lo deje ver
+  function nombreSem(n, lunes, hojas) {
+    const f = serialAIso(lunes), x = hojas.slice().reverse().map(h => h.match(SEM_FECHA)).find(m => m && (+m[1] < 10 || +m[2] < 10)), corta = x && (x[1].length < 2 || x[2].length < 2);
+    return 'Semana (' + n + ') ' + [f.slice(8), f.slice(5, 7)].map(y => corta ? Number(y) : y).join('-');
+  }
+  const lunesSerie = serie => serie - (serie + 5) % 7;      // lunes de la semana de esa fecha (serie de Excel)
+  // J3 es siempre el lunes; el primer bloque es ese día o, si la semana empieza en martes, el siguiente; cada bloque, el día después del anterior
+  const ponerInicio = (ws, lunes, conLunes) => {
+    ws.getRange('J3').values = [[lunes]];
+    TODOS.slice(0, conLunes ? 6 : 5).forEach((b, i) => { ws.getRange(dir(b + 1, FILA_FECHA)).formulas = [[i ? '=' + dir(TODOS[i - 1] + 1, FILA_FECHA) + '+1' : conLunes ? '=J3' : '=J3+1']]; });
+  };
   function puedeMover() { if (!Office.context.requirements.isSetSupported('ExcelApi', '1.11')) throw new Error('Esta versión de Excel no permite cambiar los días de la semana. Ábrelo en Excel en la web.'); }
   const bloque = (ws, b, r1, r2) => ws.getRange(dir(b, r1) + ':' + dir(b + 5, r2));
   // Fecha de inicio, fechas de la fila 8 y cuadro «DIA DE LA SEMANA» de debajo del TOTAL
-  async function fechasSemana(ctx, ws, s, n, serie) {
-    ws.getRange('J3').values = [[serie]];
-    for (let i = 0; i < n; i++) ws.getRange(dir(TODOS[i] + 1, FILA_FECHA)).formulas = [[i ? '=' + dir(TODOS[i - 1] + 1, FILA_FECHA) + '+1' : '=J3']];
+  async function fechasSemana(ctx, ws, s, n, lunes) {
+    ponerInicio(ws, lunes, n === 6);
     const q = ws.getRange('B' + (s.fin + 1) + ':G' + (s.fin + 30)); q.load('values'); await ctx.sync();
     const es = v => DIAS.some(d => norm(d) === norm(v)), c = [0, 1, 2, 3, 4, 5].find(x => q.values.some(f => es(f[x])));
     if (c === undefined) return;
@@ -1014,15 +1023,18 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (n < hay) fila(r0 + n).clear();
     await ctx.sync();
   }
-  // Botones que el libro tiene sobre el nombre de cada día (filas 7 y 8): siguen a su día, un bloque a la derecha (1) o a la izquierda (-1)
-  async function moverBotones(ctx, ws, paso) {
+  // Botones que el libro tiene sobre el nombre de cada día (filas 7 y 8): cada uno, al bloque del día que dice («Print Jueves»).
+  // conLunes: cómo queda la semana. Los que no nombran un día no se tocan
+  async function ponerBotones(ctx, ws, conLunes) {
     try {
       const x = TODOS.map(b => ws.getRange(dir(b, 7))), y = ws.getRange('A' + FILA0), fs = ws.shapes;
-      x.forEach(c => c.load('left,top')); y.load('top'); fs.load('items/left,items/top,items/width,items/height'); await ctx.sync();
-      fs.items.forEach(f => {
-        const cx = f.left + f.width / 2, cy = f.top + f.height / 2; if (cy < x[0].top || cy >= y.top) return;
-        const i = x.filter(c => c.left <= cx).length - 1, j = i + paso;
-        if (i >= 0 && j >= 0 && j < 6 && !(paso > 0 && i > 4)) f.left += x[j].left - x[i].left;
+      x.forEach(c => c.load('left,top')); y.load('top'); fs.load('items/type,items/left,items/top,items/width,items/height'); await ctx.sync();
+      const q = fs.items.filter(f => f.type === 'GeometricShape' && f.top + f.height / 2 >= x[0].top && f.top + f.height / 2 < y.top).map(f => ({ f, t: f.textFrame.textRange }));
+      q.forEach(b => b.t.load('text')); await ctx.sync();
+      q.forEach(({ f, t: tx }) => {
+        const k = DIAS.findIndex(d => norm(tx.text).split(' ').indexOf(norm(d)) >= 0), lunes = (k + 6) % 7, j = lunes - (conLunes ? 0 : 1);
+        const i = x.filter(c => c.left <= f.left + f.width / 2).length - 1;
+        if (k >= 0 && i >= 0 && j >= 0 && j < (conLunes ? 6 : 5) && i !== j) f.left += x[j].left - x[i].left;
       });
       await ctx.sync();
     } catch (e) { console.warn('Botones de los días', e); }      // la semana sirve igual
@@ -1037,12 +1049,12 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       // sin «All»: repetiría el botón «Print …» que el libro tiene encima del sábado
       ['Formats', 'Formulas'].forEach(x => bloque(ws, TODOS[5], 7, 8).copyFrom(bloque(ws, TODOS[4], 7, 8), x));
       await ctx.sync();
-      await moverBotones(ctx, ws, 1);
+      await ponerBotones(ctx, ws, true);
       for (let i = 5; i > 0; i--) { bloque(ws, TODOS[i - 1], FILA0, s.fin).moveTo(dir(TODOS[i], FILA0)); await ctx.sync(); }
       const lun = bloque(ws, TODOS[0], FILA0, s.fin), mar = bloque(ws, TODOS[1], FILA0, s.fin);
       lun.copyFrom(mar, 'Formats'); lun.copyFrom(mar, 'Formulas');      // sin «All», para no repetir los comentarios de celda del martes
       await ctx.sync();
-      await fechasSemana(ctx, ws, s, 6, isoASerial(s.dias[0].fecha) - 1);
+      await fechasSemana(ctx, ws, s, 6, lunesSerie(isoASerial(s.dias[0].fecha)));
     });
     const d = s.dias[0], c = [], pint = [], ofi = s.franjas.filter(f => f.zona === 'oficio' && f.filas.length);
     d.franjas.forEach(f => f.plazas.forEach(p => {
@@ -1069,8 +1081,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       lun.unmerge(); lun.conditionalFormats.clearAll(); lun.dataValidation.clear(); lun.clear();
       await ctx.sync();
       for (let i = 1; i < 6; i++) { bloque(ws, TODOS[i], FILA0, s.fin).moveTo(dir(TODOS[i - 1], FILA0)); await ctx.sync(); }
-      await fechasSemana(ctx, ws, s, 5, isoASerial(s.dias[0].fecha) + 1);
-      await moverBotones(ctx, ws, -1);
+      await fechasSemana(ctx, ws, s, 5, lunesSerie(isoASerial(s.dias[0].fecha)));
+      await ponerBotones(ctx, ws, false);
       ws.getRange('AF:AK').delete('Left');
       await ctx.sync();
     });
@@ -1276,12 +1288,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const u = L.semanas[L.semanas.length - 1], f0 = u.dias[0].fecha;
       if (!f0) throw new Error('No encuentro la fecha del primer día en ' + u.nombre + '.');
       const cambia = !!conLunes !== !!u.der; if (cambia) puedeMover();
-      const serie = Math.round((Date.parse(f0 + 'T00:00:00Z') - EPOCH) / 86400000) + 7;
-      const nombre = nombreSem(u.n + 1, serie + (cambia ? (conLunes ? -1 : 1) : 0));
+      const lunes = lunesSerie(isoASerial(f0)) + 7, nombre = nombreSem(u.n + 1, lunes, L.hojas);
       if (L.hojas.some(h => { const m = h.match(SEM_RE); return m && Number(m[1]) === u.n + 1; })) throw new Error('La semana ' + (u.n + 1) + ' ya existe.');
       await Excel.run(async ctx => {
         const o = ctx.workbook.worksheets.getItem(u.nombre), n = o.copy('After', o); n.name = nombre;
-        n.getRange('J3').values = [[serie]]; n.getRange('J4').values = [[u.n + 1]];
+        ponerInicio(n, lunes, !!u.der); n.getRange('J4').values = [[u.n + 1]];
         await ctx.sync();
       });
       const c = [], pint = [], S = { nombre };
@@ -1298,6 +1309,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       try {
         await escribir(c); await pintar(nombre, pint, baseSolo(L, u.nombre));
         if (cambia) { const s = (await leerHojas([nombre])).semanas[0]; if (conLunes) await ponerLunes(s, baseSolo(L, u.nombre), conPuestos); else await quitarLunes(s); }
+        else await Excel.run(ctx => ponerBotones(ctx, ctx.workbook.worksheets.getItem(nombre), !!conLunes));
       } catch (e) {      // que no quede una copia a medias
         await Excel.run(async ctx => { ctx.workbook.worksheets.getItem(nombre).delete(); await ctx.sync(); });
         throw e;
@@ -1310,7 +1322,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const s = diaDe(L, fecha).sem, f0 = s.dias[0].fecha;
       if (s.der || !f0 || diaSemana(f0) !== 2) throw new Error('La semana ' + s.n + ' no empieza en martes: no le puedo añadir el lunes.');
       puedeMover();
-      const copia = ('Copia ' + s.nombre).slice(0, 31), serie = isoASerial(f0) - 1, regla = baseSolo(L, s.nombre);
+      const copia = ('Copia ' + s.nombre).slice(0, 31), serie = lunesSerie(isoASerial(f0)), regla = baseSolo(L, s.nombre);
       if (L.hojas.some(h => norm(h) === norm(copia))) throw new Error('Ya hay una pestaña «' + copia + '» de un intento anterior. Revísala y bórrala antes de repetir.');
       // Excel se va a la pestaña copiada y, al borrarla, a la siguiente: se vuelve a la que estaba abierta
       const abierta = await Excel.run(async ctx => {
@@ -1320,7 +1332,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       });
       try { await ponerLunes(s, regla, false); }
       catch (e) { console.error(e); throw new Error('No se ha podido añadir el lunes y la semana puede haber quedado a medias. Está como antes en la pestaña «' + copia + '».'); }
-      const nuevo = SEM_FECHA.test(s.nombre) ? nombreSem(s.n, serie) : s.nombre;
+      const nuevo = SEM_FECHA.test(s.nombre) ? nombreSem(s.n, serie, L.hojas) : s.nombre;
       if (regla) await appSet({ ['cfg:reglas:' + nuevo]: '1' });
       await Excel.run(async ctx => { const w = ctx.workbook.worksheets; w.getItem(abierta).activate(); w.getItem(copia).delete(); if (nuevo !== s.nombre) w.getItem(s.nombre).name = nuevo; await ctx.sync(); });
       if (nuevo !== s.nombre) C.semanas = C.semanas.filter(x => x.nombre !== s.nombre);
