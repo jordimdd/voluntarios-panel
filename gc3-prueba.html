@@ -1014,6 +1014,19 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (n < hay) fila(r0 + n).clear();
     await ctx.sync();
   }
+  // Botones que el libro tiene sobre el nombre de cada día (filas 7 y 8): siguen a su día, un bloque a la derecha (1) o a la izquierda (-1)
+  async function moverBotones(ctx, ws, paso) {
+    try {
+      const x = TODOS.map(b => ws.getRange(dir(b, 7))), y = ws.getRange('A' + FILA0), fs = ws.shapes;
+      x.forEach(c => c.load('left,top')); y.load('top'); fs.load('items/left,items/top,items/width,items/height'); await ctx.sync();
+      fs.items.forEach(f => {
+        const cx = f.left + f.width / 2, cy = f.top + f.height / 2; if (cy < x[0].top || cy >= y.top) return;
+        const i = x.filter(c => c.left <= cx).length - 1, j = i + paso;
+        if (i >= 0 && j >= 0 && j < 6 && !(paso > 0 && i > 4)) f.left += x[j].left - x[i].left;
+      });
+      await ctx.sync();
+    } catch (e) { console.warn('Botones de los días', e); }      // la semana sirve igual
+  }
   // conPuestos: las vacantes del martes se piden también el lunes. Quedan los miembros del GC; el resto, en blanco
   async function ponerLunes(s, soloBase, conPuestos) {
     await Excel.run(async ctx => {
@@ -1021,8 +1034,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await ctx.sync();
       ws.getRange('AF:AK').insert('Right');
       anchos.forEach((x, i) => { ws.getRange(dir(TODOS[5] + i, 1)).format.columnWidth = x.format.columnWidth; });
-      bloque(ws, TODOS[5], 7, 8).copyFrom(bloque(ws, TODOS[4], 7, 8), 'All');
+      // sin «All»: repetiría el botón «Print …» que el libro tiene encima del sábado
+      ['Formats', 'Formulas'].forEach(x => bloque(ws, TODOS[5], 7, 8).copyFrom(bloque(ws, TODOS[4], 7, 8), x));
       await ctx.sync();
+      await moverBotones(ctx, ws, 1);
       for (let i = 5; i > 0; i--) { bloque(ws, TODOS[i - 1], FILA0, s.fin).moveTo(dir(TODOS[i], FILA0)); await ctx.sync(); }
       const lun = bloque(ws, TODOS[0], FILA0, s.fin), mar = bloque(ws, TODOS[1], FILA0, s.fin);
       lun.copyFrom(mar, 'Formats'); lun.copyFrom(mar, 'Formulas');      // sin «All», para no repetir los comentarios de celda del martes
@@ -1055,6 +1070,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await ctx.sync();
       for (let i = 1; i < 6; i++) { bloque(ws, TODOS[i], FILA0, s.fin).moveTo(dir(TODOS[i - 1], FILA0)); await ctx.sync(); }
       await fechasSemana(ctx, ws, s, 5, isoASerial(s.dias[0].fecha) + 1);
+      await moverBotones(ctx, ws, -1);
       ws.getRange('AF:AK').delete('Left');
       await ctx.sync();
     });
