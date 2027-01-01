@@ -215,7 +215,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 /*
  * Voluntarios GC3 · panel para Excel (Office.js)
  * Trabaja sobre las pestañas "Semana (N) dd-mm" del libro de convocatoria:
- *   - 5 bloques de día (martes a sábado) que empiezan en B, H, N, T y Z; cada bloque:
+ *   - 5 bloques de día (martes a sábado) que empiezan en B, H, N, T y Z, o 6 si la semana tiene lunes (también AF, y las tablas de la derecha 6 columnas más allá); cada bloque:
  *     +0 marcador (GC = miembro del grupo, PT = pendiente de llamar, T = llamado; su color = estado) · +1 puesto · +2 nombre · +3 BA · +4 confirmación (1/0) · +5 nota
  *   - Confirmación por persona y día: algún 1 = viene (otro puesto suyo lleva 0) · todo 0 = fiesta, no viene · vacío = sin confirmar
  *   - Fecha de cada día en la fila 8; oficios desde la fila 9; el listado acaba en la fila TOTAL.
@@ -226,14 +226,14 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 (function () {
   'use strict';
   const SEM_RE = /^semana\s*\((\d+)\)/i;
-  const BLOQUES = [2, 8, 14, 20, 26];               // B H N T Z
+  const TODOS = [2, 8, 14, 20, 26, 32];              // B H N T Z y, en las semanas que empiezan en lunes, AF
   const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const FILA0 = 9, FILA_FECHA = 8, TOPE = 300;
-  const RANGO = 'A1:AM' + TOPE;
+  const RANGO = 'A1:AS' + TOPE;
   const C_GC = { nombre: 33, ba: 34, puesto: 35, trabajo: 36, hermano: 38, comentario: 39 };
   const HOJA_APP = '_App', HOJA_VOL = 'Voluntarios GC3', HOJA_ASI = 'Asistencias';
-  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas', 'Nacimiento', 'Acompanante', 'DispTotal', 'DispCom'];
-  const DISP = ['', '', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
+  const CAB_VOL = ['Nombre', 'BA', 'Telefono', 'Email', 'Edad', 'Sexo', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado', 'ParejaNombre', 'Puesto', 'Oficio', 'Comentario', 'Fechas', 'NotaEquipo', 'Respuestas', 'Nacimiento', 'Acompanante', 'DispTotal', 'DispCom', 'DispLunes'];
+  const DISP = ['', 'DispLunes', 'DispMartes', 'DispMiercoles', 'DispJueves', 'DispViernes', 'DispSabado'];
   const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const COL_EST = { BUSCAR: '#000000', BORRAR: '#FF0000', PRIMERA: '#FFC000', PROCESO: '#7030A0' };
@@ -325,9 +325,9 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const sems = todas.map(n => ({ nombre: n, m: n.match(SEM_RE) })).filter(x => x.m && (!nombres || nombres.indexOf(x.nombre) >= 0));
     const semanas = await porPartes(sems, 4, (ctx, x) => {
       const ws = ctx.workbook.worksheets.getItem(x.nombre), r = ws.getRange(RANGO); r.load('values');
-      const col = BLOQUES.map(b => ws.getRange(dir(b, FILA0) + ':' + dir(b, TOPE)).getCellProperties({ format: { fill: { color: true } } }));
+      const col = TODOS.map(b => ws.getRange(dir(b, FILA0) + ':' + dir(b, TOPE)).getCellProperties({ format: { fill: { color: true } } }));
       let mg = null;
-      if (conCombinadas) { mg = ws.getRange('B' + FILA0 + ':AE' + TOPE).getMergedAreasOrNullObject(); mg.load('isNullObject,areas/items/rowIndex,areas/items/columnIndex,areas/items/columnCount'); }
+      if (conCombinadas) { mg = ws.getRange('B' + FILA0 + ':AK' + TOPE).getMergedAreasOrNullObject(); mg.load('isNullObject,areas/items/rowIndex,areas/items/columnIndex,areas/items/columnCount'); }
       return () => analizar(x.nombre, Number(x.m[1]), r.values, col.map(c => c.value.map(f => f[0].format.fill.color)), mg && !mg.isNullObject ? mg.areas.items.map(a => ({ f: a.rowIndex + 1, c: a.columnIndex + 1, n: a.columnCount })) : null);
     });
     const val = h => otras[h] ? otras[h].values : null;
@@ -343,6 +343,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
 
   function analizar(nombre, n, V, colores, combinadas) {
     const val = (r, c) => (V[r - 1] || [])[c - 1];
+    // con lunes hay una fecha donde las demás semanas tienen «MIEMBROS GC3»
+    const BLOQUES = TODOS.slice(0, serialAIso(val(FILA_FECHA, TODOS[5] + 1)) ? 6 : 5), der = (BLOQUES.length - 5) * 6;
     let fin = 0;
     for (let r = FILA0; r <= V.length; r++) if (BLOQUES.some(b => /^total$/i.test(t(val(r, b))))) { fin = r; break; }
     if (!fin) throw new Error('La pestaña «' + nombre + '» no tiene fila TOTAL.');
@@ -363,12 +365,12 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     });
     const gc = {}, puestos = [], trabajos = [], comentarios = {};
     for (let r = FILA0; r <= V.length; r++) {
-      const g = t(val(r, C_GC.nombre)); if (g) gc[norm(g)] = { nombre: g, ba: t(val(r, C_GC.ba)) };
-      const p = t(val(r, C_GC.puesto)); if (p) puestos.push(p);
-      const w = t(val(r, C_GC.trabajo)); if (w) trabajos.push(w);
-      const c = t(val(r, C_GC.hermano)); if (c) comentarios[norm(c)] = t(val(r, C_GC.comentario));
+      const g = t(val(r, C_GC.nombre + der)); if (g) gc[norm(g)] = { nombre: g, ba: t(val(r, C_GC.ba + der)) };
+      const p = t(val(r, C_GC.puesto + der)); if (p) puestos.push(p);
+      const w = t(val(r, C_GC.trabajo + der)); if (w) trabajos.push(w);
+      const c = t(val(r, C_GC.hermano + der)); if (c) comentarios[norm(c)] = t(val(r, C_GC.comentario + der));
     }
-    const sem = { nombre, n, proyecto: t(val(5, 10)), fin, franjas, gc, puestos, trabajos, comentarios, dias: [] };
+    const sem = { nombre, n, proyecto: t(val(5, 10)), fin, franjas, gc, puestos, trabajos, comentarios, dias: [], bloques: BLOQUES, der };
     BLOQUES.forEach((b, k) => {
       const usados = {};
       // fila que es cabecera otros días pero este no (sin combinar y con una persona): pertenece al oficio de encima
@@ -757,10 +759,11 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const ult = L.semanas[L.semanas.length - 1];
     const oficios = {}, zonas = {};
     L.semanas.forEach(s => s.dias.forEach(d => { if (d.fecha) oficios[d.fecha] = d.franjas.filter(f => f.nombre).map(f => (zonas[d.fecha + '|' + f.nombre] = f.zona, f.nombre)); }));
+    const lunes = L.semanas.filter(s => s.der && s.dias[0].fecha).map(s => ({ n: s.n, fecha: s.dias[0].fecha }));      // salen aunque aún no tengan a nadie
     const bolsas = ult ? leerBolsas(L) : [];
     telsHuecos(L, bolsas, huecos);
     return {
-      proyecto: ult && ult.proyecto ? 'GC3 · ' + ult.proyecto : 'Voluntarios GC3', usuario: '', ahora: ahora(), huecos, bolsas, oficios, zonas,
+      proyecto: ult && ult.proyecto ? 'GC3 · ' + ult.proyecto : 'Voluntarios GC3', usuario: '', ahora: ahora(), huecos, bolsas, oficios, zonas, lunes,
       puestos: ult ? ult.puestos : [], trabajos: ult ? ult.trabajos : [], asiDias: Object.keys(L.asi), config: { listas: { VOL: !!L.vol }, reglas: L.app.cfg }, vacio: !L.semanas.length
     };
   }
@@ -781,7 +784,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     await Excel.run(async ctx => {
       const ws = ctx.workbook.worksheets.getItem(hoja);
       const q = filas.map(f => {
-        const b = BLOQUES[f.k];
+        const b = TODOS[f.k];
         const v = ws.getRange(dir(b, f.r) + ':' + dir(b + 4, f.r)); v.load('values');
         const m = ws.getRange(dir(b, f.r)); m.load('format/fill/color');
         const z = ws.getRange(dir(b + 4, f.r)); z.load('format/fill/color');
@@ -824,15 +827,18 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     });
   }
 
-  // Inserta filas solo en B:AE, para no mover las tablas de la derecha (miembros, puestos, comentarios)
+  // Última columna de los días de una semana: AE, o AK si tiene lunes
+  const ultCol = sem => colL(sem.bloques[sem.bloques.length - 1] + 5);
+  // Inserta filas solo en las columnas de los días, para no mover las tablas de la derecha (miembros, puestos, comentarios)
   async function insertar(hoja, antes, modelos) {
+    const U = ultCol(C.semanas.find(s => s.nombre === hoja));
     await Excel.run(async ctx => {
       const ws = ctx.workbook.worksheets.getItem(hoja), n = modelos.length, mv = x => x >= antes ? x + n : x;
-      ws.getRange('B' + antes + ':AE' + (antes + n - 1)).insert('Down');
+      ws.getRange('B' + antes + ':' + U + (antes + n - 1)).insert('Down');
       await ctx.sync();
       modelos.forEach((m, i) => {
-        const r = antes + i, dst = ws.getRange('B' + r + ':AE' + r);
-        dst.copyFrom(ws.getRange('B' + mv(m) + ':AE' + mv(m)), 'All');
+        const r = antes + i, dst = ws.getRange('B' + r + ':' + U + r);
+        dst.copyFrom(ws.getRange('B' + mv(m) + ':' + U + mv(m)), 'All');
         dst.clear('Contents');
       });
       await ctx.sync();
@@ -847,7 +853,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const ult = x.sem.franjas.find(z => z.h === f.h).filas.slice(-1)[0];
       await insertar(x.sem.nombre, ult, Array(faltan).fill(ult));
       // antes de releer: si la fila copiada estaba en negro (BUSCAR), las nuevas también lo están y no contarían como libres
-      const nuevas = []; for (let r = ult; r < ult + faltan; r++) BLOQUES.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: f.zona }));
+      const nuevas = []; for (let r = ult; r < ult + faltan; r++) x.sem.bloques.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: f.zona }));
       await pintar(x.sem.nombre, nuevas, baseSolo(L, x.sem.nombre));
       L = await leer([x.sem.nombre]); x = diaDe(L, fecha); f = franjaDe(x.d, area);
     }
@@ -981,6 +987,103 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       if (pon) f[fecha] = AVISO; else delete f[fecha];
       if (i < 0) { i = v.length; ws.getRange(dir(iN + 1, i + 1)).values = [[per.nombre]]; if (iB >= 0) ws.getRange(dir(iB + 1, i + 1)).values = [[per.ba || '']]; }
       ws.getRange(dir(iF + 1, i + 1)).values = [[Object.keys(f).sort().map(k => k + '=' + f[k]).join(';')]];
+      await ctx.sync();
+    });
+  }
+  /* ---------- lunes: un sexto bloque de día ----------
+   * Los días se corren un bloque a la derecha y el lunes queda en el primero. La cabecera (filas 1-6) y el cuadro bajo TOTAL no se mueven;
+   * las tablas de la derecha se corren enteras porque se insertan columnas completas delante de ellas.
+   */
+  const isoASerial = f => Math.round((Date.parse(f + 'T00:00:00Z') - EPOCH) / 86400000);
+  const SEM_FECHA = /^semana\s*\(\d+\)\s*(\d{1,2})-(\d{1,2})$/i;
+  // La pestaña lleva la fecha del lunes, con ceros o sin ellos («05-01» o «5-1») según la última que lo deje ver
+  function nombreSem(n, lunes, hojas) {
+    const f = serialAIso(lunes), x = hojas.slice().reverse().map(h => h.match(SEM_FECHA)).find(m => m && (+m[1] < 10 || +m[2] < 10)), corta = x && (x[1].length < 2 || x[2].length < 2);
+    return 'Semana (' + n + ') ' + [f.slice(8), f.slice(5, 7)].map(y => corta ? Number(y) : y).join('-');
+  }
+  const lunesSerie = serie => serie - (serie + 5) % 7;      // lunes de la semana de esa fecha (serie de Excel)
+  // J3 es siempre el lunes; el primer bloque es ese día o, si la semana empieza en martes, el siguiente; cada bloque, el día después del anterior
+  const ponerInicio = (ws, lunes, conLunes) => {
+    ws.getRange('J3').values = [[lunes]];
+    TODOS.slice(0, conLunes ? 6 : 5).forEach((b, i) => { ws.getRange(dir(b + 1, FILA_FECHA)).formulas = [[i ? '=' + dir(TODOS[i - 1] + 1, FILA_FECHA) + '+1' : conLunes ? '=J3' : '=J3+1']]; });
+  };
+  function puedeMover() { if (!Office.context.requirements.isSetSupported('ExcelApi', '1.11')) throw new Error('Esta versión de Excel no permite cambiar los días de la semana. Ábrelo en Excel en la web.'); }
+  const bloque = (ws, b, r1, r2) => ws.getRange(dir(b, r1) + ':' + dir(b + 5, r2));
+  // Fecha de inicio, fechas de la fila 8 y cuadro «DIA DE LA SEMANA» de debajo del TOTAL
+  async function fechasSemana(ctx, ws, s, n, lunes) {
+    ponerInicio(ws, lunes, n === 6);
+    const q = ws.getRange('B' + (s.fin + 1) + ':G' + (s.fin + 30)); q.load('values'); await ctx.sync();
+    const es = v => DIAS.some(d => norm(d) === norm(v)), c = [0, 1, 2, 3, 4, 5].find(x => q.values.some(f => es(f[x])));
+    if (c === undefined) return;
+    const i0 = q.values.findIndex(f => es(f[c])), viejos = q.values.slice(i0).findIndex(f => !es(f[c])), r0 = s.fin + 1 + i0, hay = viejos < 0 ? 0 : viejos;
+    if (hay !== s.bloques.length || c > 4 || (n > hay && q.values[i0 + hay].some(x => t(x)))) return;      // no es el cuadro de siempre: se deja como está
+    const fila = r => ws.getRange(dir(2 + c, r) + ':' + dir(3 + c, r));
+    if (n > hay) fila(r0 + hay).copyFrom(fila(r0 + hay - 1), 'Formats');
+    for (let i = 0; i < n; i++) fila(r0 + i).formulas = [[DIAS[7 - n + i].toUpperCase(), '=' + dir(TODOS[i] + 4, s.fin)]];
+    if (n < hay) fila(r0 + n).clear();
+    await ctx.sync();
+  }
+  // Botones que el libro tiene sobre el nombre de cada día (filas 7 y 8): cada uno, al bloque del día que dice («Print Jueves»).
+  // conLunes: cómo queda la semana. Los que no nombran un día no se tocan
+  async function ponerBotones(ctx, ws, conLunes) {
+    try {
+      const x = TODOS.map(b => ws.getRange(dir(b, 7))), z = TODOS.map(b => ws.getRange(dir(b + 5, 7))), y = ws.getRange('A' + FILA0), fs = ws.shapes;
+      x.concat(z).forEach(c => c.load('left,top')); y.load('top'); fs.load('items/type,items/left,items/top,items/width,items/height'); await ctx.sync();
+      const q = fs.items.filter(f => f.type === 'GeometricShape' && f.top + f.height / 2 >= x[0].top && f.top + f.height / 2 < y.top).map(f => ({ f, t: f.textFrame.textRange }));
+      q.forEach(b => b.t.load('text')); await ctx.sync();
+      q.forEach(({ f, t: tx }) => {
+        const k = DIAS.findIndex(d => norm(tx.text).split(' ').indexOf(norm(d)) >= 0), lunes = (k + 6) % 7, j = lunes - (conLunes ? 0 : 1);
+        const i = x.filter(c => c.left <= f.left + f.width / 2).length - 1;
+        if (k >= 0 && i >= 0 && j >= 0 && j < (conLunes ? 6 : 5) && i !== j) f.left = Math.min(f.left + z[j].left - z[i].left, z[j].left - f.width - 4);      // alineado con el final de la cabecera: los días no miden lo mismo
+      });
+      await ctx.sync();
+    } catch (e) { console.warn('Botones de los días', e); }      // la semana sirve igual
+  }
+  // conPuestos: las vacantes del martes se piden también el lunes. Quedan los miembros del GC; el resto, en blanco
+  async function ponerLunes(s, soloBase, conPuestos) {
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(s.nombre), anchos = [0, 1, 2, 3, 4, 5].map(i => { const x = ws.getRange(dir(TODOS[4] + i, 1)); x.load('format/columnWidth'); return x; });
+      await ctx.sync();
+      ws.getRange('AF:AK').insert('Right');
+      anchos.forEach((x, i) => { ws.getRange(dir(TODOS[5] + i, 1)).format.columnWidth = x.format.columnWidth; });
+      // sin «All»: repetiría el botón «Print …» que el libro tiene encima del sábado
+      ['Formats', 'Formulas'].forEach(x => bloque(ws, TODOS[5], 7, 8).copyFrom(bloque(ws, TODOS[4], 7, 8), x));
+      await ctx.sync();
+      await ponerBotones(ctx, ws, true);
+      for (let i = 5; i > 0; i--) { bloque(ws, TODOS[i - 1], FILA0, s.fin).moveTo(dir(TODOS[i], FILA0)); await ctx.sync(); }
+      const lun = bloque(ws, TODOS[0], FILA0, s.fin), mar = bloque(ws, TODOS[1], FILA0, s.fin);
+      lun.copyFrom(mar, 'Formats'); lun.copyFrom(mar, 'Formulas');      // sin «All», para no repetir los comentarios de celda del martes
+      await ctx.sync();
+      await fechasSemana(ctx, ws, s, 6, lunesSerie(isoASerial(s.dias[0].fecha)));
+    });
+    const d = s.dias[0], c = [], pint = [], ofi = s.franjas.filter(f => f.zona === 'oficio' && f.filas.length);
+    d.franjas.forEach(f => f.plazas.forEach(p => {
+      if (p.libre && !p.marca && !p.estado && !p.nota) return;
+      if (p.nombre && (p.marca === 'GC' || s.gc[norm(p.nombre)])) { if (p.nota) c.push(...cel(s, d, p.r, { nota: '' })); if (p.marca !== 'GC') { c.push(...cel(s, d, p.r, { marca: 'GC' })); pint.push({ r: p.r, k: 0, estado: '', zona: f.zona }); } return; }
+      const deja = conPuestos && p.vacante && p.puesto;
+      c.push(...cel(s, d, p.r, { marca: deja && esMarca(p.marca) ? p.marca : '', puesto: deja ? p.puesto : '', nombre: '', ba: '', cnt: '', nota: '' }));
+      pint.push({ r: p.r, k: 0, estado: deja ? 'BUSCAR' : '', zona: f.zona });
+    }));
+    await escribir(c); await pintar(s.nombre, pint, soloBase);
+    // los desplegables del puesto no viajan con el formato; si Excel no deja copiarlos, la semana sirve igual
+    try {
+      await Excel.run(async ctx => {
+        const ws = ctx.workbook.worksheets.getItem(s.nombre), q = ofi.map(f => { const v = ws.getRange(dir(TODOS[1] + 1, f.filas[0])).dataValidation; v.load('type,rule'); return { f, v }; });
+        await ctx.sync();
+        q.forEach(({ f, v }) => { if (v.type === 'List') ws.getRange(dir(TODOS[0] + 1, f.filas[0]) + ':' + dir(TODOS[0] + 1, f.filas[f.filas.length - 1])).dataValidation.rule = v.rule; });
+        await ctx.sync();
+      });
+    } catch (e) { console.warn('Desplegables del lunes', e); }
+  }
+  async function quitarLunes(s) {
+    await Excel.run(async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(s.nombre), lun = bloque(ws, TODOS[0], FILA0, s.fin);
+      lun.unmerge(); lun.conditionalFormats.clearAll(); lun.dataValidation.clear(); lun.clear();
+      await ctx.sync();
+      for (let i = 1; i < 6; i++) { bloque(ws, TODOS[i], FILA0, s.fin).moveTo(dir(TODOS[i - 1], FILA0)); await ctx.sync(); }
+      await fechasSemana(ctx, ws, s, 5, lunesSerie(isoASerial(s.dias[0].fecha)));
+      await ponerBotones(ctx, ws, false);
+      ws.getRange('AF:AK').delete('Left');
       await ctx.sync();
     });
   }
@@ -1157,10 +1260,10 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         const antes = sem.franjas[i].h, mod = sem.franjas.slice(0, i).reverse().find(f => f.zona === 'oficio' && f.grupo) || sem.franjas[Math.max(0, i - 1)];
         const n = Math.max(3, puestos.length + 1);
         await insertar(hoja, antes, [mod.h].concat(Array(n).fill(mod.filas[mod.filas.length - 1])));
-        await escribir(ks.map(k => ({ h: hoja, a: dir(BLOQUES[k], antes), v: area })));
-        const nuevas = []; for (let r = antes + 1; r <= antes + n; r++) BLOQUES.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: 'oficio' }));
+        await escribir(ks.map(k => ({ h: hoja, a: dir(TODOS[k], antes), v: area })));
+        const nuevas = []; for (let r = antes + 1; r <= antes + n; r++) sem.bloques.forEach((b, k) => nuevas.push({ r, k, estado: '', zona: 'oficio' }));
         await pintar(hoja, nuevas, baseSolo(L, hoja));
-      } else await escribir(ks.map(k => ({ h: hoja, a: dir(BLOQUES[k], sem.franjas[j].h), v: area })));
+      } else await escribir(ks.map(k => ({ h: hoja, a: dir(TODOS[k], sem.franjas[j].h), v: area })));
       for (const fe of fechas) {
         await leer([hoja]);
         const z = await filasLibres(fe, area, puestos.length);
@@ -1180,15 +1283,16 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     }),
 
     // Semana nueva: copia la última, deja a los miembros del GC3 y vacía al resto (conPuestos: deja sus puestos por cubrir)
-    crearSemana: conPuestos => operar([C.semanas[C.semanas.length - 1].nombre], async L => {
+    // conLunes: la semana nueva va de lunes a sábado; si no, de martes a sábado, aunque la última tuviera lunes
+    crearSemana: (conPuestos, conLunes) => operar([C.semanas[C.semanas.length - 1].nombre], async L => {
       const u = L.semanas[L.semanas.length - 1], f0 = u.dias[0].fecha;
-      if (!f0) throw new Error('No encuentro la fecha del martes en ' + u.nombre + '.');
-      const serie = Math.round((Date.parse(f0 + 'T00:00:00Z') - EPOCH) / 86400000) + 7, iso = serialAIso(serie);
-      const nombre = 'Semana (' + (u.n + 1) + ') ' + iso.slice(8) + '-' + iso.slice(5, 7);
+      if (!f0) throw new Error('No encuentro la fecha del primer día en ' + u.nombre + '.');
+      const cambia = !!conLunes !== !!u.der; if (cambia) puedeMover();
+      const lunes = lunesSerie(isoASerial(f0)) + 7, nombre = nombreSem(u.n + 1, lunes, L.hojas);
       if (L.hojas.some(h => { const m = h.match(SEM_RE); return m && Number(m[1]) === u.n + 1; })) throw new Error('La semana ' + (u.n + 1) + ' ya existe.');
       await Excel.run(async ctx => {
         const o = ctx.workbook.worksheets.getItem(u.nombre), n = o.copy('After', o); n.name = nombre;
-        n.getRange('J3').values = [[serie]]; n.getRange('J4').values = [[u.n + 1]];
+        ponerInicio(n, lunes, !!u.der); n.getRange('J4').values = [[u.n + 1]];
         await ctx.sync();
       });
       const c = [], pint = [], S = { nombre };
@@ -1202,9 +1306,37 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         c.push(...cel(S, d, p.r, { marca: !p.nombre && esMarca(p.marca) && p.marca !== 'GC' ? p.marca : '', puesto: deja ? p.puesto : '', nombre: '', ba: '', cnt: '', nota: '' }));
         pint.push({ r: p.r, k: d.k, estado: deja ? 'BUSCAR' : '', zona: f.zona });
       })));
-      await escribir(c); await pintar(nombre, pint, baseSolo(L, u.nombre));
+      try {
+        await escribir(c); await pintar(nombre, pint, baseSolo(L, u.nombre));
+        if (cambia) { const s = (await leerHojas([nombre])).semanas[0]; if (conLunes) await ponerLunes(s, baseSolo(L, u.nombre), conPuestos); else await quitarLunes(s); }
+        else await Excel.run(ctx => ponerBotones(ctx, ctx.workbook.worksheets.getItem(nombre), !!conLunes));
+      } catch (e) {      // que no quede una copia a medias
+        await Excel.run(async ctx => { ctx.workbook.worksheets.getItem(nombre).delete(); await ctx.sync(); });
+        throw e;
+      }
       if (baseSolo(L, u.nombre)) await appSet({ ['cfg:reglas:' + nombre]: '1' });
       return { hojas: [nombre], msg: nombre + ' creada: siguen los miembros del GC3; el resto, ' + (conPuestos ? 'por cubrir.' : 'vacío.') };
+    }),
+    // Semana ya creada, de martes a sábado: le añade el lunes sin cambiar a nadie de día. Mientras dura, guarda una copia de la pestaña
+    anadirLunes: fecha => operar([hojaDeFecha(fecha)], async L => {
+      const s = diaDe(L, fecha).sem, f0 = s.dias[0].fecha;
+      if (s.der || !f0 || diaSemana(f0) !== 2) throw new Error('La semana ' + s.n + ' no empieza en martes: no le puedo añadir el lunes.');
+      puedeMover();
+      const copia = ('Copia ' + s.nombre).slice(0, 31), serie = lunesSerie(isoASerial(f0)), regla = baseSolo(L, s.nombre);
+      if (L.hojas.some(h => norm(h) === norm(copia))) throw new Error('Ya hay una pestaña «' + copia + '» de un intento anterior. Revísala y bórrala antes de repetir.');
+      // Excel se va a la pestaña copiada y, al borrarla, a la siguiente: se vuelve a la que estaba abierta
+      const abierta = await Excel.run(async ctx => {
+        const w = ctx.workbook.worksheets, a = w.getActiveWorksheet(); a.load('id'); await ctx.sync();
+        const o = w.getItem(s.nombre), n = o.copy('After', o); n.name = copia; w.getItem(a.id).activate(); await ctx.sync();
+        return a.id;
+      });
+      try { await ponerLunes(s, regla, false); }
+      catch (e) { console.error(e); throw new Error('No se ha podido añadir el lunes y la semana puede haber quedado a medias. Está como antes en la pestaña «' + copia + '».'); }
+      const nuevo = SEM_FECHA.test(s.nombre) ? nombreSem(s.n, serie, L.hojas) : s.nombre;
+      if (regla) await appSet({ ['cfg:reglas:' + nuevo]: '1' });
+      await Excel.run(async ctx => { const w = ctx.workbook.worksheets; w.getItem(abierta).activate(); w.getItem(copia).delete(); if (nuevo !== s.nombre) w.getItem(s.nombre).name = nuevo; await ctx.sync(); });
+      if (nuevo !== s.nombre) C.semanas = C.semanas.filter(x => x.nombre !== s.nombre);
+      return { hojas: [nuevo], msg: 'Lunes ' + corto(serialAIso(serie)) + ' añadido a la semana ' + s.n + '. Están los miembros del GC3; los demás siguen en su día.' };
     }),
 
     // Repasa colores de una semana sin borrar nada: fondo de zona, puesto y marcador (respeta PT, T y el color de estado)
@@ -1217,7 +1349,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       await escribir(c); await pintar(s.nombre, filas, baseSolo(L, s.nombre));
       return { msg: 'Colores revisados en ' + s.nombre + '.' };
     }),
-    // Sustituye las reglas de formato condicional de los cinco días por un juego limpio
+    // Sustituye las reglas de formato condicional de los días por un juego limpio
     rehacerReglas: fecha => operar([hojaDeFecha(fecha)], async L => {
       const s = diaDe(L, fecha).sem, filas = [];
       const of = s.franjas.filter(f => f.zona === 'oficio' && f.filas.length); if (!of.length) throw new Error('No encuentro los oficios de ' + s.nombre + '.');
@@ -1226,9 +1358,9 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
       const tramos = (c1, c2) => of.map(f => colL(c1) + f.filas[0] + ':' + colL(c2) + f.filas[f.filas.length - 1]).join(',');
       await Excel.run(async ctx => {
         const ws = ctx.workbook.worksheets.getItem(s.nombre), a = of[0].filas[0];
-        ws.getRange('B' + FILA0 + ':AE' + (s.fin - 1)).conditionalFormats.clearAll();
+        ws.getRange('B' + FILA0 + ':' + ultCol(s) + (s.fin - 1)).conditionalFormats.clearAll();
         let orden = 0;
-        BLOQUES.forEach(b => {
+        s.bloques.forEach(b => {
           const P = '$' + colL(b + 1) + a;
           const regla = (col2, formula, letra, fondo, negrita) => {
             const cf = ws.getRanges(tramos(b + 1, col2)).conditionalFormats.add('Custom');
@@ -1248,15 +1380,15 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     }),
 
     // Comentario fijo de la persona: tabla «Comentarios Voluntarios» de esa semana y de las siguientes
-    guardarComentario: (nombre, texto, fecha) => operar(C.semanas.filter(s => s.dias[4].fecha >= fecha).map(s => s.nombre), async L => {
-      const hojas = L.semanas.filter(s => s.dias[4].fecha >= fecha).map(s => s.nombre);
+    guardarComentario: (nombre, texto, fecha) => operar(C.semanas.filter(s => s.dias[s.dias.length - 1].fecha >= fecha).map(s => s.nombre), async L => {
+      const hojas = L.semanas.filter(s => s.dias[s.dias.length - 1].fecha >= fecha).map(s => ({ h: s.nombre, a: colL(C_GC.hermano + s.der), b: colL(C_GC.comentario + s.der) }));
       await Excel.run(async ctx => {
-        const q = hojas.map(h => { const ws = ctx.workbook.worksheets.getItem(h), r = ws.getRange('AL' + FILA0 + ':AM' + TOPE); r.load('values'); return { ws, r }; });
+        const q = hojas.map(({ h, a, b }) => { const ws = ctx.workbook.worksheets.getItem(h), r = ws.getRange(a + FILA0 + ':' + b + TOPE); r.load('values'); return { ws, r, a, b }; });
         await ctx.sync();
-        q.forEach(({ ws, r }) => {
+        q.forEach(({ ws, r, a, b }) => {
           let i = r.values.findIndex(v => norm(v[0]) === norm(nombre));
           if (i < 0) i = r.values.findIndex(v => !t(v[0]) && !t(v[1]));
-          if (i >= 0) ws.getRange('AL' + (FILA0 + i) + ':AM' + (FILA0 + i)).values = [[nombre, comoTexto(t(texto).slice(0, 300))]];
+          if (i >= 0) ws.getRange(a + (FILA0 + i) + ':' + b + (FILA0 + i)).values = [[nombre, comoTexto(t(texto).slice(0, 300))]];
         });
         await ctx.sync();
       });
@@ -1401,7 +1533,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
         Object.keys(o.dias).forEach(k => { usados[k] = 1; });
         regs.push(o);
       });
-      const slots = Object.keys(usados).some(k => /^\d/.test(k)) ? Object.keys(usados).filter(k => /^\d/.test(k)).sort() : DISP.filter(Boolean);
+      const slots = Object.keys(usados).some(k => /^\d/.test(k)) ? Object.keys(usados).filter(k => /^\d/.test(k)).sort() : DISP.filter(k => k && (k !== 'DispLunes' || usados[k]));      // el lunes, solo si el formulario lo pregunta
       const grupos = [];
       regs.forEach(o => {
         const cn = claveNombre(o.Nombre), tel = t(o.Telefono).replace(/\D/g, '').slice(-9);
@@ -1496,7 +1628,7 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     const o = {};
     t(v).split(/[;,\n]/).forEach(x => {
       const y = norm(x), m = y.match(/(\d{1,2})[\/.-](\d{1,2})/), i = DIA_RE.findIndex(re => re.test(y));
-      let k = i >= 2 ? DISP[i] : '';
+      let k = i >= 1 ? DISP[i] : '';
       if (m) {
         const fin = '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2), hoy = ahora().slice(0, 10);
         k = proyecto.find(f => f.slice(4) === fin) || [0, 1].map(a => Number(hoy.slice(0, 4)) + a + fin).find(f => i < 0 || diaSemana(f) === i) || '';
@@ -1569,8 +1701,8 @@ textarea.inp{padding:10px 12px;min-height:88px;resize:vertical}
     if (x === 'id') return 'Id';
     if (x === 'nota equipo') return 'NotaEquipo';
     if (/voluntari\w* a-?2|n\w* (de )?voluntari/.test(x)) return 'BA';
-    const d = ['martes', 'miercoles', 'jueves', 'viernes', 'sabado'].findIndex(n => x.indexOf(n) >= 0);
-    if (d >= 0 && !/comentario|observa/.test(x)) return DISP[d + 2];
+    const d = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'].findIndex(n => x.indexOf(n) >= 0);
+    if (d >= 0 && !/comentario|observa/.test(x)) return DISP[d + 1];
     if (/coment|observ|notas?\b/.test(x)) return 'Comentario';
     if (/hora de fin|completion|marca temporal|fecha de envio/.test(x)) return 'Cuando';
     if (/disponib|que dias|dias (en|que)/.test(x)) return 'Dias';
@@ -1670,9 +1802,10 @@ function fechas() { return [...new Set(S.data.huecos.map(h => h.fecha))].sort();
 function semanas() {
   const m = {};
   S.data.huecos.forEach(h => { (m[h.semana] = m[h.semana] || new Set()).add(h.fecha); });
+  (S.data.lunes || []).forEach(x => { if (m[x.n]) m[x.n].add(x.fecha); });
   return Object.keys(m).map(Number).sort((a,b)=>a-b).map(n => ({ n, fechas: [...m[n]].sort() }));
 }
-function semanaDe(f) { const h = S.data.huecos.find(x => x.fecha === f); return h ? h.semana : 0; }
+function semanaDe(f) { const h = S.data.huecos.find(x => x.fecha === f) || (S.data.lunes || []).find(x => x.fecha === f); return h ? h.semana || h.n : 0; }
 function huecosDe(f, a) { return S.data.huecos.filter(h => h.fecha === f && (a == null || h.area === a)).sort((x,y)=>x.hueco-y.hueco || x.orden-y.orden); }
 function areasDe(f) {
   const orden = [];
@@ -1864,7 +1997,7 @@ function vHoy() {
     solosHtml(f) + '<div class="sechead"><h2>Oficios del día</h2><button class="btn" style="min-height:36px;font-size:13px" onclick="S.expand=!S.expand;pintar()">' + (S.expand ? 'Ocultar nombres' : 'Ver todos los nombres') + '</button></div>' +
     '<div class="list">' + areas +
       '<button class="btn" onclick="nuevoOficio(\'' + f + '\')">+ Añadir oficio</button>' +
-      '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>' +
+      btnLunes(f) + '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>' +
     '</div></div>' + tabbar();
 }
 
@@ -1881,7 +2014,7 @@ function vSemanaMovil() {
       '<span class="chip ' + (r.vac ? 'c-warn' : 'c-ok') + '">' + (r.vac ? r.vac + ' vacantes' : 'Completo') + '</span></div>' +
       '<div class="stack">' + filas + '</div><span class="note">T. Voluntarios: ' + r.comida + '</span></div>';
   }).join('');
-  const btnNueva = '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>';
+  const btnNueva = btnLunes(S.fecha) + '<button class="btn" onclick="nuevaSemana()">+ Crear la semana siguiente</button>';
   return cabeceraHoy('Semana ' + w.n, 'semana') + '<div class="scroll"><div class="list" style="padding-top:14px">' + bloques + btnNueva + '</div></div>' + tabbar();
 }
 
@@ -2356,16 +2489,31 @@ function crearOficio() {
   llamar('nuevoOficio', [dias, ex, q]).catch(() => {});
 }
 
-function nuevaSemana() {
-  const ws = semanas(), u = ws[ws.length - 1];
-  const op = (v, t, n) => '<button class="opt" onclick="crearSemanaOk(' + v + ')"><span style="font-weight:600">' + t + '</span><span class="note">' + n + '</span></button>';
+let NS = null;
+const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+const masDias = (f, n) => { const d = fD(f); d.setDate(d.getDate() + n); return iso(d); };
+const nsOp = (k, v, t, n) => '<button class="opt" aria-pressed="' + (NS[k] === v) + '" style="' + (NS[k] === v ? 'border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)' : '') + '" onclick="NS.' + k + '=' + v + ';pintarNueva()"><span style="font-weight:600">' + (NS[k] === v ? '✓ ' : '') + t + '</span><span class="note">' + n + '</span></button>';
+function nuevaSemana() { NS = { lunes: false, puestos: false }; pintarNueva(); }
+function pintarNueva() {
+  const ws = semanas(), u = ws[ws.length - 1], lun = masDias(lunesUI(u.fechas[0]), 7);
   abrirHoja(cab('Crear la semana ' + (u.n + 1)) +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + '), deja a los que llevan GC o están en Miembros GC3, y quita al resto. ¿Qué hacemos con los puestos de los que se quitan?</p>' +
-    '<div class="stack">' + op(false, 'Filas en blanco', 'como el botón Crear Semana') + op(true, 'Dejar los puestos', 'por cubrir, en negro') + '</div>');
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Copia la semana ' + u.n + ' (' + corto(u.fechas[0]) + '–' + corto(u.fechas[u.fechas.length - 1]) + ') con las mismas tablas y filas. Siguen los que llevan GC o están en Miembros GC3; el resto se quita.</p>' +
+    '<div class="stack"><span class="lab">DÍAS</span>' + nsOp('lunes', false, 'De martes a sábado', 'M-S') + nsOp('lunes', true, 'De lunes a sábado', 'L-S') + '</div>' +
+    '<div class="stack"><span class="lab">PUESTOS DE LOS QUE SE QUITAN</span>' + nsOp('puestos', false, 'Filas en blanco', 'como el botón Crear Semana') + nsOp('puestos', true, 'Dejar los puestos', 'por cubrir, en negro') + '</div>' +
+    '<button class="btn pri" onclick="crearSemanaOk()">Crear del ' + corto(NS.lunes ? lun : masDias(lun, 1)) + ' al ' + corto(masDias(lun, 5)) + '</button>');
 }
-function crearSemanaOk(p) {
+function crearSemanaOk() {
   cerrarHoja();
-  llamar('crearSemana', [p]).then(() => { const ws = semanas(); S.fecha = ws[ws.length - 1].fechas[0]; S.pila = []; S.deskSel = null; pintar(); }).catch(() => {});
+  llamar('crearSemana', [NS.puestos, NS.lunes]).then(() => { const ws = semanas(); S.fecha = ws[ws.length - 1].fechas[0]; S.pila = []; S.deskSel = null; pintar(); }).catch(() => {});
+}
+// Semana de martes a sábado que aún no ha terminado: se le puede añadir el lunes
+const btnLunes = f => { const fs = semanaFechas(f); return fD(fs[0]).getDay() === 2 && fs[fs.length - 1] >= hoyIso() ? '<button class="btn" onclick="lunesDlg(\'' + f + '\')">+ Añadir el lunes a esta semana</button>' : ''; };
+function lunesDlg(f) {
+  const l = masDias(semanaFechas(f)[0], -1);
+  abrirHoja(cab('Añadir el ' + esc(largo(l)).toLowerCase()) +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">La semana ' + semanaDe(f) + ' pasará a empezar en lunes. Cada persona sigue en su día. El lunes sale con los mismos oficios que el martes y con los miembros del GC puestos; lo demás, en blanco.</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Hazlo cuando nadie más esté editando esa semana: tarda unos segundos y mueve las columnas de la hoja.</p>' +
+    '<button class="btn pri" onclick="cerrarHoja();llamar(\'anadirLunes\',[\'' + f + '\']).then(()=>{S.fecha=\'' + l + '\';S.pila=[];S.deskSel=null;pintar()}).catch(()=>{})">Añadir el lunes</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
 }
 
 let AU = [];
@@ -2415,7 +2563,7 @@ function abrirAjustes() {
 }
 function reglasDlg() {
   abrirHoja(cab('¿Rehacer el formato condicional?') +
-    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Borra todas las reglas de los cinco días de la semana ' + semanaDe(S.fecha) + ' y pone las siete de la semana 0 en los oficios, que miran la columna de su propio día. No cambia nombres ni datos. Hazlo cuando nadie más esté editando esa semana.</p>' +
+    '<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45">Borra todas las reglas de los días de la semana ' + semanaDe(S.fecha) + ' y pone las siete de la semana 0 en los oficios, que miran la columna de su propio día. No cambia nombres ni datos. Hazlo cuando nadie más esté editando esa semana.</p>' +
     '<button class="btn pri" onclick="cerrarHoja();llamar(\'rehacerReglas\',[S.fecha]).catch(()=>{})">Rehacer en esta semana</button><button class="btn" onclick="cerrarHoja()">Cancelar</button>');
 }
 let XLSXP = null;
@@ -2834,7 +2982,7 @@ function pintarDesk() {
 
   el.innerHTML = '<header class="dhead"><div><div class="proj">Grupo de construcción 3</div><h1>' + esc(S.data.proyecto) + '</h1></div>' +
       '<div style="display:flex;gap:10px;align-items:center"><span style="font-size:12px;opacity:.85">' + esc(S.data.usuario || '') + '</span><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></div></header>' +
-    '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button><button onclick="avisoDlg()">Avisos urgentes</button></nav>' +
+    '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '' + (btnLunes(S.fecha) ? '<button onclick="lunesDlg(S.fecha)">+ Añadir el lunes</button>' : '') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button><button onclick="avisoDlg()">Avisos urgentes</button></nav>' +
       '<div class="dseg" role="group" aria-label="Vista"><button class="' + (S.deskVista === 'semana' ? 'on' : '') + '" onclick="S.deskVista=\'semana\';pintar()">Semana</button><button class="' + (S.deskVista === 'dia' ? 'on' : '') + '" onclick="S.deskVista=\'dia\';pintar()">Día</button></div></div>' +
     '<div class="dbody"><main class="dmain"><div class="dkpis">' + kpis.map(k => '<div class="dkpi"><b style="color:' + (k[2] || 'inherit') + '">' + k[0] + '</b> <span>' + k[1] + '</span></div>').join('') + '</div>' + main + '</main>' +
     '<aside class="dside" aria-label="Detalle">' + side + '</aside></div>';
