@@ -1944,7 +1944,7 @@ function tabbar() {
 function cabeceraHoy(titulo, segOn) {
   const ws = semanas(); const sn = semanaDe(S.fecha); const wi = ws.findIndex(w => w.n === sn); const w = ws[wi];
   return '<header class="hero">' +
-    '<div class="top"><span class="proj">' + esc(S.data.proyecto) + '</span>' +
+    '<div class="top"><span class="proj">' + 'PRUEBA 6 · ' + esc(S.data.proyecto) + '</span>' +
     '<span style="display:flex;gap:8px"><button class="iconbtn" aria-label="Listas y ajustes" onclick="abrirAjustes()">' + ICON.menu + '</button><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></span></div>' +
     '<h1>' + esc(titulo) + '</h1>' +
     '<div class="weekbar"><button aria-label="Semana anterior" ' + (wi <= 0 ? 'disabled' : '') + ' onclick="cambiarSemana(-1)">‹</button>' +
@@ -2980,7 +2980,7 @@ function pintarDesk() {
   else if (S.deskSel) side = vArea(S.deskSel.fecha, S.deskSel.area, true);
   else side = '<div class="loading" style="padding:60px 24px;text-align:center">Elige una casilla para ver el detalle del área ese día.</div>';
 
-  el.innerHTML = '<header class="dhead"><div><div class="proj">Grupo de construcción 3</div><h1>' + esc(S.data.proyecto) + '</h1></div>' +
+  el.innerHTML = '<header class="dhead"><div><div class="proj">Grupo de construcción 3</div><h1>' + 'PRUEBA 6 · ' + esc(S.data.proyecto) + '</h1></div>' +
       '<div style="display:flex;gap:10px;align-items:center"><span style="font-size:12px;opacity:.85">' + esc(S.data.usuario || '') + '</span><button class="iconbtn" aria-label="Actualizar" onclick="cargar()">' + ICON.refresh + '</button></div></header>' +
     '<div class="dtools"><nav class="wtabs" aria-label="Semanas">' + ws.map(x => '<button class="' + (x.n === sn ? 'on' : '') + '" onclick="S.fecha=\'' + x.fechas[0] + '\';S.deskSel=null;S.pila=[];pintar()">Semana ' + x.n + ' · ' + corto(x.fechas[0]) + '–' + corto(x.fechas[x.fechas.length-1]) + '</button>').join('') + '' + (btnLunes(S.fecha) ? '<button onclick="lunesDlg(S.fecha)">+ Añadir el lunes</button>' : '') + '<button onclick="nuevaSemana()">+ Nueva semana</button><button onclick="abrirAjustes()">Listas y ajustes</button><button onclick="avisoDlg()">Avisos urgentes</button></nav>' +
       '<div class="dseg" role="group" aria-label="Vista"><button class="' + (S.deskVista === 'semana' ? 'on' : '') + '" onclick="S.deskVista=\'semana\';pintar()">Semana</button><button class="' + (S.deskVista === 'dia' ? 'on' : '') + '" onclick="S.deskVista=\'dia\';pintar()">Día</button></div></div>' +
